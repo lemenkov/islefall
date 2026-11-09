@@ -1384,6 +1384,15 @@ pub struct AiConfig {
     pub generator: String,
     pub shooter_reach: i32,
     pub queue_seed: u64,
+    /// Storm Power a mission's `aiMoneyRechargeRate` of 1 grants each
+    /// minute. The archive's untitled comment says 8 is "one sun cannon
+    /// per minute", and a Sun Cannon costs 400.
+    #[serde(default = "default_recharge_per_rate")]
+    pub recharge_power_per_rate_per_minute: u32,
+}
+
+fn default_recharge_per_rate() -> u32 {
+    50
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

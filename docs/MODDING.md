@@ -25,7 +25,7 @@ Changing a flag list under `[flags]` changes which types the simulation
 treats as walk-blocking, island-creating, geysers, Temples and so on.
 Adding a piece to `[bridges].pieces` puts it into every player's queue.
 `[production]` sets the slots per Workshop and the types a Temple provides
-without one. `[effects]` shapes the generated fire and smoke on damaged structures. `[spells]` names the prayer Spell, the Obelisk pool and each Spell's effect. `[ai]` names the opponent's shooter and generator and its pace. `[air]` names the base classes, which attacker each base
+without one. `[effects]` shapes the generated fire and smoke on damaged structures. `[spells]` names the prayer Spell, the Obelisk pool and each Spell's effect. `[ai]` names the opponent's shooter and generator, its pace, and what one point of a mission's money-recharge rate is worth each minute. `[air]` names the base classes, which attacker each base
 launches, the respawn wait and strike reach, and per attacker its flight
 time and habits (refuelling, hunting Transports, cracking bridges, feeding
 on kills).
@@ -154,7 +154,11 @@ the Temple's look on it. An opponent may name its own `shooter` and
 faction fights with its own weapons. A structure's position is its
 hotspot cell, the bottom-right cell of its footprint. A unit may be given
 a first order: `move_to = [x, y]` walks it there, `harvest = [x, y]` sets
-it harvesting the geyser on that cell. The layout is placed
+it harvesting the geyser on that cell. `player_production = ["sunarcher"]`
+starts the player's Workshop queue with those types (a mission's `myProd`).
+An opponent may also set `collectors`, `geyser_attachments`,
+`recharge_rate`, `bridge_draw_rate` and `disabled_abilities`, the map form
+of the campaign headers described in `FORT.md`. The layout is placed
 with costs and Energy switched off, then the reserves are set to
 `start_power` and the rules apply.
 

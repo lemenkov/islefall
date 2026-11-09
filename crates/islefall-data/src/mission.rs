@@ -9,7 +9,7 @@
 //! lines, and result sections such as `[Succeeded][BadTeamDead]` and
 //! `[Failed]`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::tarc::Archive;
 
@@ -69,6 +69,26 @@ pub fn plain_text(markup: &str) -> String {
     paragraphs.join("\n\n")
 }
 
+/// A header value without the `//` comment that may follow it on the same
+/// line, and without the semicolon and quotes the original accepts round
+/// it. A `//` inside quotes belongs to the value.
+fn header_value(raw: &str) -> String {
+    let mut quoted = false;
+    let mut end = raw.len();
+    let mut chars = raw.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '/' if !quoted && chars.peek().is_some_and(|(_, next)| *next == '/') => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    raw[..end].trim().trim_end_matches(';').trim().trim_matches('"').to_string()
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mission {
     /// Header keys lower-cased, values with quotes stripped.
@@ -100,8 +120,7 @@ impl Mission {
                     continue;
                 }
                 if let Some((k, v)) = line.split_once('=') {
-                    let v = v.trim().trim_end_matches(';').trim().trim_matches('"').to_string();
-                    header.insert(k.trim().to_ascii_lowercase(), v);
+                    header.insert(k.trim().to_ascii_lowercase(), header_value(v));
                 }
             } else if let Some((_, body)) = sections.last_mut() {
                 body.push_str(raw.trim_end_matches('\r'));
@@ -232,6 +251,30 @@ impl Mission {
         self.get(key).map(|v| v.split([';', ',']).filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default()
     }
 
+    /// A computer player's numeric header setting: `ai2Collectors`, or the
+    /// plain `aiCollectors` that stands for any opponent.
+    pub fn ai_int(&self, n: usize, key: &str) -> Option<i64> {
+        self.int(&format!("ai{n}{key}")).or_else(|| self.int(&format!("ai{key}")))
+    }
+
+    /// The original's AI abilities this mission turns off with a leading
+    /// `!`, from `aiNAbility` and the plain `aiAbility`, upper-cased.
+    pub fn ai_disabled_abilities(&self, n: usize) -> BTreeSet<String> {
+        let mut off = BTreeSet::new();
+        for key in [format!("ai{n}ability"), "aiability".to_string()] {
+            let Some(v) = self.get(&key) else { continue };
+            for word in v.split([';', ',']).map(str::trim) {
+                if let Some(name) = word.strip_prefix('!') {
+                    let name = name.trim().to_ascii_uppercase();
+                    if !name.is_empty() {
+                        off.insert(name);
+                    }
+                }
+            }
+        }
+        off
+    }
+
     /// The types a mission allows: `techAllowed = "deny;all;allow;a;b"`
     /// gives `a` and `b`; none when everything is allowed.
     pub fn tech_allowed(&self) -> Vec<String> {
@@ -314,9 +357,18 @@ mod tests {
 
     #[test]
     fn reads_the_header_only() {
-        let m = Mission::parse("[Header]\nmissionType = \"Tutorial\"\nloadFort = \"CaptureThePriest\"\nmyStartMoney = 2000\nai2Tech = \"rainCannon;rainBattery\"\ntitle = \"X\"\n[A.]\nnot = this\n");
+        let m = Mission::parse(
+            "[Header]\nmissionType = \"Tutorial\"\nloadFort = \"CaptureThePriest\"\nmyStartMoney = 2000\nai2Tech = \"rainCannon;rainBattery\"\ntitle = \"X // not a comment\"\naiMoneyRechargeRate = 8 // One sun cannon per minute\nai1Collectors = 3\nai2Collectors = 5\nai1Ability = \"!CAPTURE_ENEMY_PRIEST;!BUILD_BRIDGES\"\naiAbility = \"!COLLECT_STORM_POWER\"\n[A.]\nnot = this\n",
+        );
         assert_eq!(m.get("LOADFORT"), Some("CaptureThePriest"));
         assert_eq!(m.int("myStartMoney"), Some(2000));
+        assert_eq!(m.get("title"), Some("X // not a comment"), "a comment marker inside quotes is text");
+        assert_eq!(m.int("aimoneyrechargerate"), Some(8), "a trailing comment is not part of the value");
+        assert_eq!(m.ai_int(1, "collectors"), Some(3));
+        assert_eq!(m.ai_int(2, "collectors"), Some(5));
+        assert_eq!(m.ai_int(3, "collectors"), None, "the plain key is not a numbered one");
+        let off = m.ai_disabled_abilities(1);
+        assert!(off.contains("CAPTURE_ENEMY_PRIEST") && off.contains("BUILD_BRIDGES") && off.contains("COLLECT_STORM_POWER"), "{off:?}");
         assert_eq!(m.ai_techs(2), vec!["raincannon", "rainbattery"]);
         assert!(m.ai_techs(1).is_empty());
         assert_eq!(m.get("not"), None);

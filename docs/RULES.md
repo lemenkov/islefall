@@ -513,6 +513,19 @@ and can only bridge and harvest. A map may give an opponent its own
 `shooter` and `generator`, so a Wind opponent drops Crossbows and Wind
 Generators.
 
+A campaign mission adjusts these habits through its header. `aiNCollectors`
+caps how many Transports harvest at once and `aiNGeyserAttachments` sends the
+opponent bridging to that many geysers before it heads for the enemy;
+`aiNBridgeDrawRate` is read as one bridge piece every that many moves (1 is
+fast, 8 slow). `aiNMoneyRechargeRate` grants Storm Power without harvesting:
+each point gives `[ai].recharge_power_per_rate_per_minute` (50) a minute, so
+the archive's "8, one sun cannon per minute" comes to 400. `aiNAbility` turns a
+habit off with `!`; Islefall honours `BUILD_BRIDGES`,
+`COLLECT_STORM_POWER`, `CAPTURE_ENEMY_PRIEST` and
+`SACRIFICE_ENEMY_PRIEST`, and keeps the other names for later. A mission may
+also switch the computer player off (`aiOff`) or take its Temple away
+(`aiNoTemple`) while its buildings still stand.
+
 ## Ownership
 
 Islands, platforms and bridge cells carry an owner. Following the manual:

@@ -103,16 +103,23 @@ their bridges, and win together once no enemy stands (`[BadTeamDead]`).
 `aiNEnemy` is the seat an opponent goes for; without it, the nearest
 altar of anyone it is not allied with. `aiNTimeBetweenMoves` is the
 seconds between its moves, `aiNStartMoney` its Storm Power, `aiNTech`
-its Knowledge, `aiNName` the name on its island. `denySalvage`,
-`denyAscend` and `allowAnyCapture` gate salvaging, raising the Altar,
-and capturing an ally's priest (who, carried to your island, is set
-free); `techAllowed = "deny;all;allow;a;b"` limits what may be placed.
-`[Init]` may carry `<$ViewSpot,(x`x`y)>`, where the view opens.
+its Knowledge, `aiNName` the name on its island. `aiOff` leaves the seat
+with no computer player at all, and `aiNoTemple` takes its Temple out of
+the layout while its other buildings stand. `aiCollectors` caps how many
+of its Transports harvest, `aiNGeyserAttachments` makes it bridge to that
+many geysers first, `aiNBridgeDrawRate` lays one bridge piece every so
+many moves, and `aiNMoneyRechargeRate` gives it Storm Power without
+harvesting (see `RULES.md`). `aiNAbility` switches habits off with `!`;
+the four Islefall honours are listed there too. `myProd` starts the
+player's Workshop queue with a type. `denySalvage`, `denyAscend` and
+`allowAnyCapture` gate salvaging, raising the Altar, and capturing an
+ally's priest (who, carried to your island, is set free);
+`techAllowed = "deny;all;allow;a;b"` limits what may be placed. `[Init]`
+may carry `<$ViewSpot,(x`x`y)>`, where the view opens.
 
 The text's triggers: a section `[@120]` is shown 120 seconds into play;
 `[AiNTempleDead]`, `[AiNTempleHalf]`, `[AiNPriestCaptured]`,
 `[AiNPriestSaved]` and `[AiNPriestDead]` are shown when that happens to
 seat N, and one carrying `[Succeeded]` or `[Failed]` as well decides
-the mission instead. Not read yet: `aiNAbility`, `aiNCollectors`,
-`aiNGeyserAttachments`, `aiMoneyRechargeRate`, `aiNoTemple`,
-`moreGeysers`, `myProd` and the seats' colours.
+the mission instead. Not read yet: the rest of `aiNAbility`'s names,
+`moreGeysers` and the seats' colours.

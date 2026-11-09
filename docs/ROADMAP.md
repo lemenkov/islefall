@@ -23,7 +23,8 @@ cannons, turrets, air attack bases and their attackers, barricades, the
 Cloud Floater's dodge; priests, stunning, capture, sacrifice, Knowledge
 by choice, Altar levels and Rank; Obelisks and all the Spells, Summons
 included; computer opponents that capture and sacrifice priests,
-bridge, drop and harvest.
+bridge, drop and harvest, with the mission's own limits on collectors,
+geyser attachments, Storm Power recharge, bridge pace and abilities.
 
 **Game.** A start screen chooses the NetStorm and data folders and the
 campaign, local map or online game, checking them before play. Bevy renders
@@ -36,9 +37,10 @@ replays record every command.
 rejoining a running game under the same name.
 
 **Campaign.** The chapters and missions are read from the archive; a
-mission loads its scenario with the money and Knowledge its header
-grants, opens on its briefing, turns its pages, judges the end by the
-High Priests and offers the next mission, remembering what is done.
+mission loads its scenario with the money, Knowledge and production its
+header grants, gives the computer players the habits that header names,
+opens on its briefing, turns its pages, judges the end by the High
+Priests and offers the next mission, remembering what is done.
 
 **Project.** Apache-2.0 code, CC-BY-4.0 content, REUSE-compliant, an
 emblem, and over a hundred and fifty tests across the crates.
@@ -55,12 +57,13 @@ In the order that changes the game most.
 2. **The campaign's scripting.** The flow, alliances, the timed
    sections, the goals other than the enemy priests (a priest saved or
    slain, a Temple halved or destroyed), the opponents' pace and
-   targets, `techAllowed`, `denySalvage` and `denyAscend` are in (see
+   targets, their collectors, geyser attachments, Storm Power recharge,
+   bridge pace and ability switches, `aiOff`, `aiNoTemple`, `myProd`,
+   `techAllowed`, `denySalvage` and `denyAscend` are in (see
    `FORT.md`). Still to do: lessons whose pages turn when the player
-   has done the step, the opponents' habits (`aiAbility`,
-   `aiCollectors`, `aiGeyserAttachments`, `aiMoneyRechargeRate`),
-   `aiNoTemple` and `moreGeysers`. A mission also restarts the game;
-   loading one in place needs the world torn down and built again.
+   has done the step, the remaining `aiAbility` names, `moreGeysers` and
+   the seats' colours. A mission also restarts the game; loading one in
+   place needs the world torn down and built again.
 3. **Late joining.** A player may only come back under a name that
    left. Joining a running game as a new player needs a free slot, a
    home island and Storm Power for them.

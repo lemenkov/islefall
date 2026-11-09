@@ -4,7 +4,7 @@
 //! Map files: the islands, bridges, structures, units and opponents a
 //! scene starts with, loaded from TOML.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,9 @@ pub struct MapDef {
     /// Type stems whose Knowledge the player starts with.
     #[serde(default)]
     pub player_tech: Vec<String>,
+    /// Type stems the mission starts in the player's Workshops.
+    #[serde(default)]
+    pub player_production: Vec<String>,
     #[serde(default)]
     pub islands: Vec<IslandDef>,
     #[serde(default)]
@@ -131,6 +134,23 @@ pub struct OpponentDef {
     /// The owner it goes for; without one, the nearest enemy.
     #[serde(default)]
     pub enemy: Option<u8>,
+    /// How many Transports it keeps harvesting (`aiNCollectors`).
+    #[serde(default)]
+    pub collectors: Option<u32>,
+    /// How many geysers it bridges to before heading for the enemy
+    /// (`aiNGeyserAttachments`).
+    #[serde(default)]
+    pub geyser_attachments: Option<u32>,
+    /// Storm Power per minute for each point of `aiNMoneyRechargeRate`.
+    #[serde(default)]
+    pub recharge_rate: Option<u32>,
+    /// One bridge piece every this many moves (`aiNBridgeDrawRate`, 1 fast,
+    /// 8 slow).
+    #[serde(default)]
+    pub bridge_draw_rate: Option<u32>,
+    /// The original's AI abilities the mission turns off with `!`.
+    #[serde(default)]
+    pub disabled_abilities: BTreeSet<String>,
 }
 
 #[derive(Debug, Error)]

@@ -2267,6 +2267,14 @@ fn setup_map(
             w.grant_tech(0, bit);
         }
     }
+    // A mission may already have a type in the player's Workshop queue
+    // (`myProd`), as the tutorials do.
+    for kind in &data.map.player_production {
+        let rules = data.rules(kind);
+        if let Err(e) = w.put_into_production(0, kind, &rules, &data.scripts) {
+            warn!("map: cannot put the player's {kind} into production: {e}");
+        }
+    }
     for &[a, b] in &data.map.allies {
         w.ally(a, b);
     }
@@ -2297,6 +2305,19 @@ fn setup_map(
         if let Some(gn) = &op.generator {
             ai.generator = gn.clone();
         }
+        if let Some(c) = op.collectors {
+            ai.collectors = Some(c);
+        }
+        if let Some(g) = op.geyser_attachments {
+            ai.geyser_attachments = g;
+        }
+        if let Some(r) = op.recharge_rate {
+            ai.recharge_rate = r;
+        }
+        if let Some(r) = op.bridge_draw_rate {
+            ai.bridge_draw_rate = r.max(1);
+        }
+        ai.disabled = op.disabled_abilities.clone();
         for &bit in &op.knowledge {
             w.grant_tech(op.owner, bit);
         }

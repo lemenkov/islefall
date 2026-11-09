@@ -6,6 +6,8 @@
 //! its Altar. Deterministic: it only looks at the world and its own piece
 //! queue.
 
+use std::collections::BTreeSet;
+
 use crate::config::Config;
 use crate::grid::Cell;
 use crate::pieces::{Piece, PieceQueue};
@@ -24,8 +26,11 @@ pub struct AiKit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ai {
     pub owner: u8,
-    /// Where the bridges are heading, usually the enemy altar.
+    /// Where the bridges head now: a geyser until it has attached as many
+    /// as the mission asks, then `enemy_target`.
     pub target: Cell,
+    /// The enemy altar, or whatever the mission names as the seat's enemy.
+    pub enemy_target: Cell,
     /// Ticks between moves.
     pub every: u32,
     /// Every this many moves, a shooter is dropped instead of a piece.
@@ -35,8 +40,22 @@ pub struct Ai {
     /// The types this opponent builds with.
     pub shooter: String,
     pub generator: String,
+    /// At most this many Transports harvest at once (`aiNCollectors`).
+    pub collectors: Option<u32>,
+    /// How many geysers it bridges to before going for the enemy
+    /// (`aiNGeyserAttachments`).
+    pub geyser_attachments: u32,
+    /// Storm Power per minute for each point of `aiNMoneyRechargeRate`.
+    pub recharge_rate: u32,
+    /// One bridge piece every this many moves (`aiNBridgeDrawRate`).
+    pub bridge_draw_rate: u32,
+    /// The original's abilities this mission turns off with `!`.
+    pub disabled: BTreeSet<String>,
     ticks: u32,
     moves: u32,
+    bridge_moves: u32,
+    /// Fractions of a Storm Power point banked for the next recharge.
+    recharge_units: u64,
 }
 
 /// What the opponent did in one move, for logging.
@@ -63,19 +82,34 @@ impl Ai {
         Ai {
             owner,
             target,
+            enemy_target: target,
             every: cfg.ticks(cfg.ai.move_seconds),
             shooter_every: cfg.ai.shooter_every.max(1),
             shooter_reach: cfg.ai.shooter_reach,
             queue: PieceQueue::from_defs(&cfg.bridges.pieces, cfg.bridges.piece_slots, cfg.ai.queue_seed.wrapping_add(owner as u64)),
             shooter: cfg.ai.shooter.clone(),
             generator: cfg.ai.generator.clone(),
+            collectors: None,
+            geyser_attachments: 0,
+            recharge_rate: 0,
+            bridge_draw_rate: 1,
+            disabled: BTreeSet::new(),
             ticks: 0,
             moves: 0,
+            bridge_moves: 0,
+            recharge_units: 0,
         }
+    }
+
+    /// Whether the mission left this ability on. The original enables them
+    /// all unless the header names it after a `!`.
+    fn allows(&self, ability: &str) -> bool {
+        !self.disabled.contains(ability)
     }
 
     /// Call once per simulation tick; acts every `every` ticks.
     pub fn tick(&mut self, world: &mut World, kit: &AiKit, scripts: &Scripts) -> Option<AiMove> {
+        self.recharge(world);
         if world.pending_choice(self.owner) {
             if let Some(choice) = world.auto_choose_knowledge(self.owner, scripts) {
                 return Some(AiMove::Knowledge { choice });
@@ -89,19 +123,114 @@ impl Ai {
         self.moves += 1;
         // A priest already in hand is worth more than any new work; then a
         // priest who can be picked up is worth more than harvesting.
-        if let Some(m) = self.carry_priest_to_altar(world) {
-            return Some(m);
+        let attaching = self.choose_target(world);
+        if self.allows("SACRIFICE_ENEMY_PRIEST") {
+            if let Some(m) = self.carry_priest_to_altar(world) {
+                return Some(m);
+            }
         }
-        if let Some(m) = self.capture_a_priest(world) {
-            return Some(m);
+        if self.allows("CAPTURE_ENEMY_PRIEST") {
+            if let Some(m) = self.capture_a_priest(world) {
+                return Some(m);
+            }
         }
-        self.send_idle_transports_harvesting(world);
+        if self.allows("COLLECT_STORM_POWER") {
+            self.send_idle_transports_harvesting(world);
+        }
         self.keep_in_production(world, kit, scripts);
-        let m = if self.moves % self.shooter_every == 0 { self.drop_battle_unit(world, kit) } else { AiMove::Nothing };
-        if !matches!(m, AiMove::Nothing) {
-            return Some(m);
+        // While reaching for geysers the opponent spends its moves on the
+        // bridge, not on a line of shooters in the sky.
+        if !attaching {
+            let m = if self.moves % self.shooter_every == 0 { self.drop_battle_unit(world, kit) } else { AiMove::Nothing };
+            if !matches!(m, AiMove::Nothing) {
+                return Some(m);
+            }
+        }
+        if !self.allows("BUILD_BRIDGES") {
+            return Some(AiMove::Nothing);
+        }
+        self.bridge_moves += 1;
+        if self.bridge_moves % self.bridge_draw_rate.max(1) != 0 {
+            return Some(AiMove::Nothing);
         }
         Some(self.extend_bridge(world))
+    }
+
+    /// The mission's `aiMoneyRechargeRate`: so much Storm Power a minute,
+    /// banked in integer units so the same ticks always give the same power.
+    fn recharge(&mut self, world: &mut World) {
+        if self.recharge_rate == 0 || world.out.contains(&self.owner) {
+            return;
+        }
+        let per_minute = self.recharge_rate as u64 * world.cfg.ai.recharge_power_per_rate_per_minute as u64;
+        let ticks_per_minute = 60 * world.cfg.sim.tick_hz as u64;
+        if ticks_per_minute == 0 {
+            return;
+        }
+        self.recharge_units += per_minute;
+        let gain = self.recharge_units / ticks_per_minute;
+        if gain > 0 {
+            self.recharge_units -= gain * ticks_per_minute;
+            let slot = self.owner as usize % world.cfg.sim.max_players;
+            world.powers[slot] = world.powers[slot].saturating_add(gain as i32);
+        }
+    }
+
+    /// Aim for the enemy, or first for that many unconnected geysers. Says
+    /// whether the opponent is still attaching.
+    fn choose_target(&mut self, world: &World) -> bool {
+        if self.geyser_attachments == 0 {
+            self.target = self.enemy_target;
+            return false;
+        }
+        let attached = self.attached_geysers(world);
+        if attached >= self.geyser_attachments {
+            self.target = self.enemy_target;
+            return false;
+        }
+        let from = self.home(world).unwrap_or(self.enemy_target);
+        let next = world
+            .structures
+            .iter()
+            .filter(|s| Self::is_geyser(world, s) && s.stock > 0 && !Self::geyser_attached(world, s, self.owner))
+            .min_by_key(|s| Self::distance(s.centre(), from))
+            .map(|s| s.centre());
+        match next {
+            Some(c) => {
+                self.target = c;
+                true
+            }
+            None => {
+                self.target = self.enemy_target;
+                false
+            }
+        }
+    }
+
+    /// Where the opponent's side of the map begins: its Altar, else its
+    /// Temple.
+    fn home(&self, world: &World) -> Option<Cell> {
+        world.structures.iter().find(|s| s.owner == self.owner && s.is_altar).map(|s| s.centre()).or_else(|| world.structures.iter().find(|s| s.owner == self.owner && s.is_temple).map(|s| s.centre()))
+    }
+
+    fn attached_geysers(&self, world: &World) -> u32 {
+        world.structures.iter().filter(|s| Self::is_geyser(world, s) && Self::geyser_attached(world, s, self.owner)).count() as u32
+    }
+
+    /// A geyser is its type, not merely a structure with stock: an emptied
+    /// one is still attached.
+    fn is_geyser(world: &World, structure: &crate::structure::Structure) -> bool {
+        structure.kind.eq_ignore_ascii_case(&world.cfg.fort.geyser)
+    }
+
+    /// Whether one of the opponent's bridges touches this geyser's
+    /// footprint.
+    fn geyser_attached(world: &World, geyser: &crate::structure::Structure, owner: u8) -> bool {
+        geyser.cells().any(|c| {
+            [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                .iter()
+                .any(|&(dx, dy)| world.bridge_owners.get(&c.offset(dx, dy)) == Some(&owner))
+        })
     }
 
     /// Send a Transport carrying a priest to the nearest finished Altar of
@@ -182,10 +311,22 @@ impl Ai {
         }
     }
 
-    /// Idle Transports of the opponent go and harvest the nearest geyser with stock.
+    /// Idle Transports of the opponent go and harvest the nearest geyser
+    /// with stock, up to the mission's `aiNCollectors`.
     fn send_idle_transports_harvesting(&self, world: &mut World) {
+        if !self.allows("COLLECT_STORM_POWER") {
+            return;
+        }
         let has_temple = world.structures.iter().any(|s| s.is_temple && s.owner == self.owner);
         if !has_temple {
+            return;
+        }
+        let mut collecting = world
+            .units
+            .iter()
+            .filter(|u| u.alive && u.owner == self.owner && u.is_transport && matches!(u.task, Task::Harvest { .. }))
+            .count() as u32;
+        if self.collectors.is_some_and(|limit| collecting >= limit) {
             return;
         }
         let idle: Vec<usize> = world
@@ -196,11 +337,15 @@ impl Ai {
             .map(|(i, _)| i)
             .collect();
         for u in idle {
+            if self.collectors.is_some_and(|limit| collecting >= limit) {
+                break;
+            }
             let at = world.units[u].cell();
             let mut geysers: Vec<usize> = (0..world.structures.len()).filter(|&i| world.structures[i].stock > 0).collect();
             geysers.sort_by_key(|&i| Self::distance(world.structures[i].cell, at));
             for g in geysers {
                 if world.order_harvest(u, g) {
+                    collecting += 1;
                     break;
                 }
             }
@@ -484,6 +629,122 @@ mod tests {
         assert!(generators >= 1, "a battery went down to feed the line ({generators})");
         assert!(shooters >= 1, "and shooters followed ({shooters})");
         assert!(w.structures.iter().any(|s| s.owner == 1 && s.slots > 0 && s.production.len() == 2), "both types in production");
+    }
+
+    fn harvesting_world() -> (World, Ai, AiKit, Scripts) {
+        let cfg = test_config();
+        let mut w = World::new(cfg.clone());
+        w.push_island(IslandMap::rect(Cell::new(0, 0), 14, 8), 1);
+        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, ..TypeRules::plain() };
+        w.drop_structure_for(1, "residence", &temple, Cell::new(2, 2)).unwrap();
+        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 500, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        w.drop_structure_for(1, "geyser", &geyser, Cell::new(11, 5)).unwrap();
+        w.powers[1] = 10_000;
+        let transport = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
+        for x in [2, 4, 6, 8] {
+            w.spawn_unit_for(1, "sunwalker", &transport, Cell::new(x, 6)).unwrap();
+        }
+        let ai = Ai::new(1, Cell::new(0, 0), &cfg);
+        let kit = AiKit { shooter: ("sunarcher".into(), TypeRules::plain()), generator: ("sunbattery".into(), TypeRules::plain()) };
+        (w, ai, kit, test_scripts())
+    }
+
+    #[test]
+    fn opponent_keeps_only_the_missions_number_of_collectors_harvesting() {
+        let (mut w, mut ai, _, _) = harvesting_world();
+        ai.collectors = Some(2);
+        ai.send_idle_transports_harvesting(&mut w);
+        let collecting = w.units.iter().filter(|u| matches!(u.task, Task::Harvest { .. })).count();
+        assert_eq!(collecting, 2, "two Transports, as aiCollectors says");
+    }
+
+    #[test]
+    fn a_mission_can_turn_off_collecting_storm_power() {
+        let (mut w, mut ai, _, _) = harvesting_world();
+        ai.disabled.insert("COLLECT_STORM_POWER".into());
+        ai.send_idle_transports_harvesting(&mut w);
+        assert!(w.units.iter().all(|u| !matches!(u.task, Task::Harvest { .. })), "no Transport went harvesting");
+    }
+
+    #[test]
+    fn a_mission_can_turn_off_bridge_building() {
+        let mut cfg = test_config();
+        cfg.ai.move_seconds = 1.0 / cfg.sim.tick_hz as f64;
+        let mut ai = Ai::new(1, Cell::new(40, 2), &cfg);
+        ai.disabled.insert("BUILD_BRIDGES".into());
+        let mut w = World::new(cfg);
+        w.push_island(IslandMap::rect(Cell::new(0, 0), 6, 6), 1);
+        w.powers[1] = 10_000;
+        let kit = AiKit { shooter: ("sunarcher".into(), TypeRules::plain()), generator: ("sunbattery".into(), TypeRules::plain()) };
+        let scripts = test_scripts();
+        for _ in 0..120 {
+            w.step(&scripts);
+            assert!(!matches!(ai.tick(&mut w, &kit, &scripts), Some(AiMove::Piece { .. })));
+        }
+        assert!(w.bridge_owners.is_empty(), "no bridge was drawn");
+    }
+
+    #[test]
+    fn the_missions_money_recharge_rate_adds_storm_power_each_minute() {
+        let cfg = test_config();
+        let per_minute = cfg.ai.recharge_power_per_rate_per_minute;
+        let mut w = World::new(cfg.clone());
+        let mut ai = Ai::new(1, Cell::new(0, 0), &cfg);
+        ai.every = u32::MAX;
+        ai.recharge_rate = 8;
+        let before = w.powers[1];
+        let kit = AiKit { shooter: ("sunarcher".into(), TypeRules::plain()), generator: ("sunbattery".into(), TypeRules::plain()) };
+        let scripts = test_scripts();
+        for _ in 0..(60 * cfg.sim.tick_hz) {
+            ai.tick(&mut w, &kit, &scripts);
+        }
+        assert_eq!(w.powers[1] - before, 8 * per_minute as i32, "eight points, one minute");
+    }
+
+    #[test]
+    fn opponent_attaches_to_geysers_before_heading_for_the_enemy() {
+        let mut cfg = test_config();
+        cfg.ai.move_seconds = 1.0 / cfg.sim.tick_hz as f64;
+        let mut ai = Ai::new(1, Cell::new(40, 2), &cfg);
+        ai.geyser_attachments = 1;
+        let mut w = World::new(cfg);
+        w.push_island(IslandMap::rect(Cell::new(0, 0), 6, 6), 1);
+        w.push_island(IslandMap::rect(Cell::new(18, 0), 4, 4), 0);
+        w.energy_enforced = false;
+        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 500, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        w.drop_structure_for(0, "geyser", &geyser, Cell::new(21, 3)).unwrap();
+        w.powers[1] = 10_000;
+        let kit = AiKit { shooter: ("sunarcher".into(), TypeRules::plain()), generator: ("sunbattery".into(), TypeRules::plain()) };
+        let scripts = test_scripts();
+        for _ in 0..800 {
+            w.step(&scripts);
+            ai.tick(&mut w, &kit, &scripts);
+        }
+        assert!(ai.attached_geysers(&w) >= 1, "the bridge reached the geyser");
+        assert!(w.bridge_owners.values().any(|&o| o == 1), "and the opponent built it");
+    }
+
+    #[test]
+    fn the_missions_bridge_rate_slows_the_opponents_bridge() {
+        fn pieces(rate: u32) -> usize {
+            let mut cfg = test_config();
+            cfg.ai.move_seconds = 1.0 / cfg.sim.tick_hz as f64;
+            let mut ai = Ai::new(1, Cell::new(200, 2), &cfg);
+            ai.bridge_draw_rate = rate;
+            let mut w = World::new(cfg);
+            w.push_island(IslandMap::rect(Cell::new(0, 0), 6, 6), 1);
+            w.powers[1] = 10_000;
+            let kit = AiKit { shooter: ("sunarcher".into(), TypeRules::plain()), generator: ("sunbattery".into(), TypeRules::plain()) };
+            let scripts = test_scripts();
+            for _ in 0..400 {
+                w.step(&scripts);
+                ai.tick(&mut w, &kit, &scripts);
+            }
+            w.bridge_owners.values().filter(|&&o| o == 1).count()
+        }
+        let fast = pieces(1);
+        let slow = pieces(8);
+        assert!(fast > slow, "a rate of 1 drew {fast} pieces, a rate of 8 drew {slow}");
     }
 }
 

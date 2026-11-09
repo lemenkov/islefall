@@ -320,6 +320,10 @@ generator = "sunbattery"
 shooter_reach = 3
 # Seed of the opponent's piece queue.
 queue_seed = 161
+# Storm Power a campaign mission's `aiMoneyRechargeRate` of 1 grants each
+# minute. The archive itself notes that 8 is "one sun cannon per minute";
+# a Sun Cannon costs 400, so one point is 50.
+recharge_power_per_rate_per_minute = 50
 
 # The sky is generated, not drawn: `background` is the colour behind
 # everything, and each layer is a tile of fractal noise sampled on a torus

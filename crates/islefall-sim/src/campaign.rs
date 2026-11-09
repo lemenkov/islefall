@@ -115,6 +115,10 @@ pub fn fort_to_map(fortfile: &Fort, mission: Option<&Mission>, cfg: &Config, nam
         let s = seat(centre, radius, our, n);
         let origin = Cell::new((s.x - cw / 2).clamp(0, (world.x - cw).max(0)), (s.y - ch / 2).clamp(0, (world.y - ch).max(0)));
         let number = seats[k].1;
+        // Tutorials and scripted battles can switch the computer player off
+        // and take its Temple away while leaving its buildings in place.
+        let ai_off = our > 0 && mission.and_then(|m| m.ai_int(number as usize, "off")) == Some(1);
+        let no_temple = our > 0 && mission.and_then(|m| m.ai_int(number as usize, "notemple")) == Some(1);
         let techs = if our == 0 { mission.map(|m| m.techs("mytech")).unwrap_or_default() } else { mission.map(|m| m.ai_techs(number as usize)).unwrap_or_default() };
         let theme = f
             .items
@@ -139,7 +143,7 @@ pub fn fort_to_map(fortfile: &Fort, mission: Option<&Mission>, cfg: &Config, nam
         for item in &f.items {
             let at = Cell::new(item.x, item.y);
             let kind = if item.code == fort::CODE_TEMPLE {
-                Some(temple_kind.clone())
+                (!no_temple).then(|| temple_kind.clone())
             } else if fort::CODE_ALTARS.contains(&item.code) {
                 Some(fc.altar.clone())
             } else if let Some(u) = fc.units.get(&code_key(item.code)) {
@@ -172,13 +176,31 @@ pub fn fort_to_map(fortfile: &Fort, mission: Option<&Mission>, cfg: &Config, nam
         if our == 0 {
             map.camera = [origin.x + cw / 2, origin.y + ch / 2];
             map.player_tech = techs;
-        } else {
+            map.player_production = mission.map(|m| m.techs("myprod")).unwrap_or_default();
+        } else if !ai_off {
             let shooter = techs.iter().find(|t| t.ends_with("cannon") || t.ends_with("archer")).cloned();
             let generator = techs.iter().find(|t| t.ends_with("battery")).cloned();
-            let power = mission.and_then(|m| m.int(&format!("ai{number}startmoney")).or_else(|| m.int("aistartmoney"))).map(|p| p as i32).or(Some(fc.ai_power));
-            let move_seconds = mission.and_then(|m| m.int(&format!("ai{number}timebetweenmoves")).or_else(|| m.int("aitimebetweenmoves"))).map(|s| s as f64);
-            let enemy = mission.and_then(|m| m.int(&format!("ai{number}enemy"))).and_then(|n| ours.get(&(n as u8)).copied());
-            map.opponents.push(OpponentDef { owner: our as u8, target: None, shooter, generator, knowledge: Vec::new(), tech: techs, power, move_seconds, enemy });
+            let power = mission.and_then(|m| m.ai_int(number as usize, "startmoney")).map(|p| p as i32).or(Some(fc.ai_power));
+            let move_seconds = mission.and_then(|m| m.ai_int(number as usize, "timebetweenmoves")).map(|s| s as f64);
+            let enemy = mission.and_then(|m| m.ai_int(number as usize, "enemy")).and_then(|n| ours.get(&(n as u8)).copied());
+            let count = |key: &str| mission.and_then(|m| m.ai_int(number as usize, key)).map(|v| v.clamp(0, u32::MAX as i64) as u32);
+            let disabled_abilities = mission.map(|m| m.ai_disabled_abilities(number as usize)).unwrap_or_default();
+            map.opponents.push(OpponentDef {
+                owner: our as u8,
+                target: None,
+                shooter,
+                generator,
+                knowledge: Vec::new(),
+                tech: techs,
+                power,
+                move_seconds,
+                enemy,
+                collectors: count("collectors"),
+                geyser_attachments: count("geyserattachments"),
+                recharge_rate: count("moneyrechargerate"),
+                bridge_draw_rate: count("bridgedrawrate").map(|r| r.max(1)),
+                disabled_abilities,
+            });
         }
         map.numbers.insert(our as u8, number);
         if let Some(name) = mission.and_then(|m| m.get(&format!("ai{number}name")).or_else(|| if our > 0 { m.get("ainame") } else { None })) {
@@ -289,6 +311,81 @@ mod tests {
         for s in m.structures.iter().filter(|s| s.kind != cfg.fort.geyser) {
             let island = m.islands.iter().find(|i| i.owner == Some(s.owner)).unwrap();
             assert!(island.cells.contains(&s.at), "{} at {:?} is on land", s.kind, s.at);
+        }
+    }
+
+    fn two_seat_fort() -> Fort {
+        let table = vec![Vec::new(); 256];
+        let mine = vec![vec![(0x7d, 0x7b, vec![2, 1, 0x85, 0])], vec![(0x41, CODE_TEMPLE, vec![0x81, 2, 0]), (0x40, CODE_PRIEST, vec![2])]];
+        let theirs = vec![vec![(0x7d, 0x7c, vec![1, 1, 0x85, 0])], vec![(0x41, CODE_TEMPLE, vec![1, 1, 0]), (0x40, CODE_PRIEST, vec![1])]];
+        Fort::parse(&encode(14, "Player", &table, &[theirs, mine])).unwrap()
+    }
+
+    #[test]
+    fn a_missions_opponent_habits_reach_the_map() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        let f = two_seat_fort();
+        let mission = Mission::parse(
+            "[Header]\nmyProd = \"sunArcher\"\nai1Collectors = 2\nai1GeyserAttachments = 3\nai1MoneyRechargeRate = 8 // One sun cannon per minute\nai1BridgeDrawRate = 4\nai1Ability = \"!COLLECT_STORM_POWER;!CAPTURE_ENEMY_PRIEST\"\nai1NoTemple = 1\ntitle = \"Habits\"\n",
+        );
+        let foot = |k: &str| if k == "dais" { (7, 7) } else if k.ends_with("vortex") { (8, 6) } else { (3, 3) };
+        let (m, _) = fort_to_map(&f, Some(&mission), &cfg, "test", &foot);
+        assert_eq!(m.player_production, vec!["sunarcher".to_string()]);
+        let op = &m.opponents[0];
+        assert_eq!(op.collectors, Some(2));
+        assert_eq!(op.geyser_attachments, Some(3));
+        assert_eq!(op.recharge_rate, Some(8));
+        assert_eq!(op.bridge_draw_rate, Some(4));
+        assert!(op.disabled_abilities.contains("COLLECT_STORM_POWER") && op.disabled_abilities.contains("CAPTURE_ENEMY_PRIEST"), "{:?}", op.disabled_abilities);
+        assert!(!m.structures.iter().any(|s| s.owner == 1 && cfg.fort.temples.values().any(|t| t == &s.kind)), "aiNoTemple takes the opponent's Temple away");
+    }
+
+    #[test]
+    fn a_mission_can_switch_an_opponent_off() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        let f = two_seat_fort();
+        let mission = Mission::parse("[Header]\nai1Off = 1\ntitle = \"No opponent\"\n");
+        let foot = |k: &str| if k == "dais" { (7, 7) } else if k.ends_with("vortex") { (8, 6) } else { (3, 3) };
+        let (m, _) = fort_to_map(&f, Some(&mission), &cfg, "test", &foot);
+        assert!(m.opponents.is_empty(), "aiOff leaves the seat without a computer player");
+        assert!(m.structures.iter().any(|s| s.owner == 1), "its buildings still stand");
+    }
+
+    #[test]
+    fn the_real_tutorials_switch_their_opponents_off() {
+        let Ok(dir) = std::env::var("NETSTORM_DIR") else {
+            eprintln!("NETSTORM_DIR not set; skipping real-mission test");
+            return;
+        };
+        let inst = islefall_data::install::Installation::load(dir).expect("load installation");
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        let foot = |kind: &str| {
+            inst.type_def(kind)
+                .map(|d| (d.get_i64("foot_x").unwrap_or(1) as i32, d.get_i64("foot_y").unwrap_or(1) as i32))
+                .unwrap_or((1, 1))
+        };
+        let load = |stem: &str| {
+            let mission = Mission::load(&inst.archive, stem).unwrap_or_else(|| panic!("no {stem}.english"));
+            let fort_name = mission.fort_name(stem, &inst.archive).unwrap_or_else(|| panic!("{stem} names no fort"));
+            let index = inst.archive.find(&format!("{fort_name}.fort")).unwrap_or_else(|| panic!("no {fort_name}.fort"));
+            let fort = Fort::parse(&inst.archive.read(index)).unwrap();
+            fort_to_map(&fort, Some(&mission), &cfg, &fort_name, &foot).0
+        };
+        let is_temple = |kind: &str| cfg.fort.temples.values().any(|t| t == kind);
+        let tutorial3 = load("tutorial3");
+        assert!(tutorial3.opponents.is_empty(), "tutorial3 has aiOff");
+        assert!(!tutorial3.structures.iter().any(|s| s.owner == 1 && is_temple(&s.kind)), "tutorial3 has aiNoTemple");
+        assert_eq!(tutorial3.player_production, vec!["sunarcher".to_string()], "tutorial3 has myProd");
+        let tutorial5 = load("tutorial5");
+        assert!(tutorial5.opponents.is_empty(), "tutorial5 has aiOff");
+        assert!(tutorial5.structures.iter().any(|s| s.owner == 1 && is_temple(&s.kind)), "tutorial5 has no aiNoTemple, so its Temple stays");
+        let enemy_territory = load("enemyterritory");
+        assert!(enemy_territory.opponents.iter().any(|o| o.recharge_rate == Some(8)), "the line's trailing comment is not part of aiMoneyRechargeRate");
+        // Every campaign mission the normal chapters name must still convert.
+        for chapter in islefall_data::campaign::chapters(&inst.archive, Default::default()) {
+            for entry in chapter.missions {
+                let _ = load(&entry.mission);
+            }
         }
     }
 }
