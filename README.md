@@ -31,13 +31,13 @@ The first Bevy build takes several minutes. For faster iteration during
 development:
 
 ```sh
-cargo run --features dynamic_linking
+cargo run --features dynamic_linking -p islefall
 ```
 
 ## Running
 
 ```sh
-cargo run --release
+cargo run --release -p islefall
 ```
 
 opens the start screen. Choose the NetStorm folder (the directory holding
@@ -53,7 +53,7 @@ A direct launch skips the screen: setting `ISLEFALL_MAP`,
 `NETSTORM_DIR`, as do scripts:
 
 ```sh
-NETSTORM_DIR=~/games/NetStorm ISLEFALL_MAP=demo cargo run --release
+NETSTORM_DIR=~/games/NetStorm ISLEFALL_MAP=demo cargo run --release -p islefall
 ```
 
 The rest of the environment still adjusts a run:
@@ -107,7 +107,7 @@ The original's campaign is read from your installation: five chapters,
 from the six lessons of Early Missions to Complete Victory.
 
 ```sh
-ISLEFALL_CAMPAIGN=1 NETSTORM_DIR=~/games/NetStorm cargo run --release
+ISLEFALL_CAMPAIGN=1 NETSTORM_DIR=~/games/NetStorm cargo run --release -p islefall
 ```
 
 starts the first mission you have not finished; `ISLEFALL_MISSION=tutorial1`
@@ -251,7 +251,7 @@ Run the server and join it from each machine with the same data directory:
 
 ```sh
 cargo run --release -p islefall-server            # listens on 0.0.0.0:7777
-ISLEFALL_JOIN=host:7777 ISLEFALL_NAME=Peter cargo run --release
+ISLEFALL_JOIN=host:7777 ISLEFALL_NAME=Peter cargo run --release -p islefall
 ```
 
 A lobby lists who has joined; press `Enter` when you are ready

@@ -73,7 +73,7 @@ Requires Rust 1.85+ and Bevy's Linux dependencies (Fedora:
 
 ```sh
 cargo build --release
-cargo run --features dynamic_linking     # faster incremental builds
+cargo run --features dynamic_linking -p islefall     # faster incremental builds
 cargo test --workspace --no-fail-fast
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets
@@ -93,9 +93,9 @@ binary opens the start screen; `ISLEFALL_MAP` (or `ISLEFALL_CAMPAIGN`,
 `ISLEFALL_MISSION`, `ISLEFALL_JOIN` or viewer mode) skips it:
 
 ```sh
-NETSTORM_DIR=~/games/NetStorm ISLEFALL_MAP=demo cargo run --release
-NETSTORM_DIR=~/games/NetStorm ISLEFALL_CAMPAIGN=1 cargo run --release
-ISLEFALL_START=0 NETSTORM_DIR=~/games/NetStorm cargo run --release
+NETSTORM_DIR=~/games/NetStorm ISLEFALL_MAP=demo cargo run --release -p islefall
+NETSTORM_DIR=~/games/NetStorm ISLEFALL_CAMPAIGN=1 cargo run --release -p islefall
+ISLEFALL_START=0 NETSTORM_DIR=~/games/NetStorm cargo run --release -p islefall
 cargo run --release -p islefall-server
 
 cargo run -p islefall-data --bin shpdump -- stats "$NETSTORM_DIR/d/_shapes.shp"
@@ -109,7 +109,7 @@ screenshot variables instead of leaving a window running:
 
 ```sh
 NETSTORM_DIR=~/games/NetStorm ISLEFALL_MAP=demo ISLEFALL_SCREENSHOT=/tmp/shot.png \
-  ISLEFALL_SCREENSHOT_AT=2 cargo run --release
+  ISLEFALL_SCREENSHOT_AT=2 cargo run --release -p islefall
 ```
 
 Stop any background server or game process before finishing a task.
