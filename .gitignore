@@ -25,3 +25,11 @@ data/maps/campaign/
 
 # The screenshot the P key saves into the working directory.
 /islefall.png
+
+# Reference videos, screenshots and other pictures kept beside the work.
+*.mp4
+*.webm
+*.png
+*.jpg
+# The emblem is Islefall's own and stays tracked.
+!/assets/*.png
