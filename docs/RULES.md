@@ -251,7 +251,9 @@ Islefall: a priest at or below half health is stunned and takes no orders.
 The manual has him throw a protective shield round himself that keeps him
 from being destroyed: with `priest.stun_shield` a stunned priest takes no
 further damage from anything, and the blow that stuns him leaves him at
-least one hit point. Shooters go on choosing him all the same, as the
+least one hit point. The shield is drawn with the original's `forcefield`
+frames round him (`effects.stunned`). A Whirligig's strike bursts with its
+`sunflyerbomb` frames where it lands (`effects.strikes`). Shooters go on choosing him all the same, as the
 manual says they choose the closest target even when it is invulnerable.
 A Transport ordered to capture walks next to him and picks him up; the
 priest then follows the carrier and is not shot at. Ordered to sacrifice,
@@ -575,7 +577,9 @@ The higher Spells, whose figures the handbook does not give: Bombardment
 (`bomblightingwave`) deal guessed damage scaled by their price, and the
 game scatters the `effect` picture named for them (meteors, lightning)
 over the cells they reach; Graviton (`bombgraviton`) is read as a pull on
-what flies, damaging only air units (a guess; `air_only`). The Summons
+what flies, damaging only air units (a guess; `air_only`), and shows the
+original's `gravitationeffect` frames where it lands; Heal shows
+`healeffect`. The Summons
 conjure a base's attackers beside the caster: Hydra, Hydra Wave and Hydra
 Flood (`bombimano`, `bombiimano`, `bombiiimano`) Man o'Wars and
 Whirlwind, Twister and Vortex (`bombtwister`, `bombiitwister`,

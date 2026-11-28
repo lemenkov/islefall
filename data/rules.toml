@@ -159,7 +159,7 @@ bombexplodesmall = { kind = "damage", amount = 150 }
 bombexplodemedium = { kind = "damage", amount = 250 }
 bombspecialone = { kind = "damage", amount = 250 }
 bombexplodelarge = { kind = "damage", amount = 400 }
-bombheal = { kind = "heal" }
+bombheal = { kind = "heal", effect = { type = "healeffect", label = "A" } }
 bombhardener = { kind = "harden" }
 bombparalyze = { kind = "paralyse" }
 bombinvisible = { kind = "invisible" }
@@ -171,7 +171,7 @@ bombtreason = { kind = "treason" }
 bombmeteor = { kind = "damage", amount = 300, effect = { type = "meteoreffect", label = "A" } }
 bomblightingzap = { kind = "damage", amount = 500, effect = { type = "lightning", label = "A" } }
 bomblightingwave = { kind = "damage", amount = 350, effect = { type = "lightning", label = "A" } }
-bombgraviton = { kind = "damage", amount = 400, air_only = true }
+bombgraviton = { kind = "damage", amount = 400, air_only = true, effect = { type = "gravitationeffect", label = "A" } }
 # The Summons: Hydra, Hydra Wave and Hydra Flood conjure Man o'Wars, and
 # Whirlwind, Twister and Vortex conjure Dust Devils, as many as the
 # Spell's `spawns` property says; having no base to refuel at, the
@@ -605,6 +605,10 @@ stages = { geyser = 3 }
 # in this order of themes; its default `P` frames are the Sun's green.
 ground_label = "A"
 ground_order = ["thunder", "wind", "rain"]
+# A High Priest hanging in the clouds shows his `J` float; praying for a
+# Spell he chants (`K`), and casting he thrusts his staff the way he faces
+# (the `cardinal` labels, played once). Types without these labels walk on.
+poses = { floating = "J", praying = "K", cast_by_direction = true }
 # The Sun Cannon's frames are not in play order: it rests with the barrel
 # up (its default, frame 16), lowers it towards the target, fires from the
 # lowered pose and raises it again. Frame indices are the file order that
@@ -644,6 +648,11 @@ fps = 20.0
 impact = { type = "anim", label = "D" }
 destroyed = { type = "anim", label = "A" }
 building = { type = "flare", label = "A" }
+# A stunned priest's shield, looping round him while he is stunned.
+stunned = { type = "forcefield", label = "A" }
+# Where an aerial attacker strikes: the Whirligig's bomb bursts (`B`; its
+# `A` frames are the falling bombs, too small to see at the target).
+strikes = { sunflyer = { type = "sunflyerbomb", label = "B" } }
 sparkles_per_cell = 0.6
 # Sparkles a second a stream leaves behind on its way to a shell.
 stream_trail = 6.0

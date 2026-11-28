@@ -524,6 +524,14 @@ pub struct Effects {
     pub destroyed: Option<EffectSprite>,
     #[serde(default)]
     pub building: Option<EffectSprite>,
+    /// The shield a stunned priest throws round himself, looping while he
+    /// is stunned; a plain marker when unset or missing.
+    #[serde(default)]
+    pub stunned: Option<EffectSprite>,
+    /// What shows where an aerial attacker of the keyed type strikes (the
+    /// Whirligig's bomb); attackers not listed strike unseen.
+    #[serde(default)]
+    pub strikes: BTreeMap<String, EffectSprite>,
     /// Sparkles per second per footprint cell while building, and per
     /// second left behind by a stream on its way.
     pub sparkles_per_cell: f32,
@@ -708,6 +716,48 @@ pub struct Animation {
     pub ground_label: Option<String>,
     #[serde(default)]
     pub ground_order: Vec<String>,
+    /// Labels a unit shows instead of walking while it hangs in the clouds,
+    /// prays or casts (a High Priest's float and chants).
+    #[serde(default)]
+    pub poses: Poses,
+}
+
+/// A unit's poses other than walking. A type without the named label
+/// keeps walking.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Poses {
+    #[serde(default)]
+    pub floating: Option<String>,
+    #[serde(default)]
+    pub praying: Option<String>,
+    /// Casting plays the `cardinal` label of the direction faced.
+    #[serde(default)]
+    pub cast_by_direction: bool,
+}
+
+impl Animation {
+    /// The pose label of a unit in this state, if it is not simply walking
+    /// or standing, and whether it plays once rather than looping.
+    pub fn pose(&self, floating: bool, praying: bool, casting: bool, facing: crate::unit::Dir8) -> Option<(&str, bool)> {
+        use crate::unit::Dir8;
+        if floating {
+            return self.poses.floating.as_deref().map(|l| (l, false));
+        }
+        if casting && self.poses.cast_by_direction {
+            let side = match facing {
+                Dir8::N | Dir8::NW => "north",
+                Dir8::E | Dir8::NE => "east",
+                Dir8::S | Dir8::SE => "south",
+                Dir8::W | Dir8::SW => "west",
+            };
+            return self.cardinal.get(side).map(|l| (l.as_str(), true));
+        }
+        if praying || casting {
+            return self.poses.praying.as_deref().map(|l| (l, false));
+        }
+        None
+    }
 }
 
 fn default_construction_cloud() -> String {
@@ -1539,6 +1589,33 @@ mod tests {
         assert!(Config::has_any(&c.flags.walk_avoid, &["yuckwalk".to_string()]));
         assert_eq!(c.sounds.events.cue(EventKind::Fired).property.as_deref(), Some("fireSound"));
         assert!(c.sounds.events.cue(EventKind::Destroyed).file.is_some());
+    }
+
+    #[test]
+    fn the_shipped_rules_draw_the_stun_shield_and_the_heal_and_graviton_spells() {
+        let c = test_config();
+        assert_eq!(c.effects.stunned.as_ref().map(|f| f.kind.as_str()), Some("forcefield"));
+        let art = |spell: &str| c.spells.effects.get(spell).and_then(|e| e.effect.as_ref()).map(|f| f.kind.clone());
+        assert_eq!(art("bombheal").as_deref(), Some("healeffect"));
+        assert_eq!(art("bombgraviton").as_deref(), Some("gravitationeffect"));
+        assert_eq!(c.effects.strikes.get("sunflyer").map(|f| (f.kind.as_str(), f.label.as_str())), Some(("sunflyerbomb", "B")));
+        let text = include_str!("../../../data/rules.toml");
+        let without = Config::parse(&text.replace("stunned = { type = \"forcefield\", label = \"A\" }\n", "")).unwrap();
+        assert!(without.effects.stunned.is_none(), "the shield is optional");
+    }
+
+    #[test]
+    fn a_priest_floats_prays_and_casts_towards_the_way_he_faces() {
+        use crate::unit::Dir8;
+        let a = test_config().animation;
+        assert_eq!(a.pose(true, true, true, Dir8::N), Some(("J", false)), "floating wins over everything");
+        assert_eq!(a.pose(false, true, false, Dir8::E), Some(("K", false)));
+        assert_eq!(a.pose(false, false, true, Dir8::E), Some(("M", true)));
+        assert_eq!(a.pose(false, false, true, Dir8::SW), Some(("O", true)));
+        assert_eq!(a.pose(false, false, false, Dir8::S), None, "walking keeps its facing");
+        let mut off = a.clone();
+        off.poses = Poses::default();
+        assert_eq!(off.pose(true, true, true, Dir8::N), None);
     }
 
     #[test]

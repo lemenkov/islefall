@@ -64,7 +64,7 @@ use rand_pcg::Pcg32;
 use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume};
 use islefall_sim::config::Grid;
 use islefall_sim::map::{self, MapDef};
-use islefall_sim::{Ai, AiMove, Applied, Cell, Command, Config, Dir8, IslandMap, Replay, Scripts, TypeRules, Unit, World};
+use islefall_sim::{Ai, AiMove, Applied, Cell, Command, Config, IslandMap, Replay, Scripts, TypeRules, Unit, World};
 use sprites::FrameInfo;
 use world::{BridgeTile, LoadedShape, ShapeLibrary, StructureBase, StructureFrames, StructureSprite, TerrainTile, Z_SHADOW, Z_SKY, Z_STRUCTURE, Z_UNIT};
 
@@ -1208,6 +1208,12 @@ fn structure_effects(
             }
         }
     }
+    // An aerial attacker's blow where it lands.
+    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Hit) {
+        if let Some(art) = fx.strikes.get(&e.kind) {
+            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, art, cell_to_world(e.at, g), Z_UNIT + 3.0);
+        }
+    }
     for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Destroyed) {
         if let Some(art) = fire_art.as_ref().filter(|_| mode.blast) {
             let rules = data.rules(&e.kind);
@@ -1334,7 +1340,8 @@ struct ViewerEntity;
 #[derive(Component)]
 struct UnitLayer {
     unit: usize,
-    facing: Dir8,
+    /// The label shown: the facing's walk, or a pose (a priest's float or chant).
+    label: String,
     shadow: bool,
 }
 
@@ -2964,7 +2971,7 @@ fn sync_units(
         };
         let entities = spawn_animated(&mut commands, shape, unit.facing.animation(), unit_to_world(unit, g), Z_UNIT, false);
         for (k, e) in entities.into_iter().enumerate() {
-            commands.entity(e).insert(UnitLayer { unit: i, facing: unit.facing, shadow: k == 1 });
+            commands.entity(e).insert(UnitLayer { unit: i, label: unit.facing.animation().to_string(), shadow: k == 1 });
         }
     }
     for (entity, mut tf, mut sprite, mut anchor, mut shape, mut layer) in &mut layers {
@@ -2985,15 +2992,27 @@ fn sync_units(
         } else {
             depth_z(Z_STRUCTURE, row) + 0.005
         };
-        if unit.facing != layer.facing {
-            if let Some(labels) = lib.labels(&unit.kind) {
-                let seq = animation_sequence(labels, unit.facing.animation());
-                if !seq.is_empty() {
-                    shape.sequence = seq;
-                    shape.step = 0;
-                }
+        // A pose the type has frames for (floating, praying, casting), else the facing's walk.
+        let labels = lib.labels(&unit.kind).unwrap_or(&[]);
+        let pose = data
+            .cfg
+            .animation
+            .pose(unit.floating, unit.praying > 0, unit.casting > 0, unit.facing)
+            .filter(|(l, _)| labels.iter().any(|x| x.eq_ignore_ascii_case(l)));
+        let wanted = pose.map_or(unit.facing.animation(), |(l, _)| l);
+        if !wanted.eq_ignore_ascii_case(&layer.label) {
+            let seq = animation_sequence(labels, wanted);
+            if !seq.is_empty() {
+                shape.sequence = seq;
+                shape.step = 0;
+                shape.once = pose.is_some_and(|(_, once)| once);
+                shape.playing = true;
             }
-            layer.facing = unit.facing;
+            layer.label = wanted.to_string();
+        }
+        if pose.is_some() {
+            // A chant or a float loops; a cast (`once`) plays through and holds.
+            continue;
         }
         // Walking, or working a geyser or Temple on the spot.
         shape.playing = unit.is_moving() || unit.is_working();
@@ -3498,6 +3517,17 @@ fn overlays(
             bar(&mut commands, Vec2::new(p.x, p.y + 22.0), 12.0, u.hp as f32 / u.max_hp as f32);
         }
         if u.stunned {
+            // The original's shield, its frame chosen by the clock since the overlay is redrawn each frame.
+            let shield = data.cfg.effects.stunned.as_ref().and_then(|fx| {
+                let shape = lib.get_or_load(&data.install, palette, &fx.kind, &mut images, &mut layouts)?;
+                let seq = animation_sequence(&shape.labels, &fx.label);
+                let frame = *seq.get((time.elapsed_secs() * data.cfg.effects.fps) as usize % seq.len().max(1))?;
+                Some((shape.image.clone(), shape.layout.clone(), shape.frames[frame].anchor(), frame))
+            });
+            if let Some((image, layout, anchor, index)) = shield {
+                commands.spawn((Sprite::from_atlas_image(image, TextureAtlas { layout, index }), anchor, Transform::from_translation(p.extend(59.0)), Overlay));
+                continue;
+            }
             commands.spawn((
                 solid(&white, Color::srgba(1.0, 0.95, 0.3, 0.45), Vec2::new(18.0, 12.0)),
                 Transform::from_translation(Vec3::new(p.x, p.y - 2.0, 59.0)),
