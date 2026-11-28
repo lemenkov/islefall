@@ -47,6 +47,7 @@ mod fire;
 mod shatter;
 mod sprites;
 mod start;
+mod villagers;
 mod world;
 
 use std::collections::HashMap;
@@ -1537,7 +1538,7 @@ fn main() {
         Update,
         (sidebar_update, sidebar_clicks.before(mouse_actions), minimap.after(camera_keys)).run_if(resource_equals(Mode::Island)),
     )
-    .add_systems(Update, (tint_shells, animate_structures, turn_turrets.after(animate).after(animate_structures), drift_stars, burning, projectiles.before(overlays), structure_effects, run_effects).after(sync_structures).run_if(resource_equals(Mode::Island)))
+    .add_systems(Update, (tint_shells, animate_structures, turn_turrets.after(animate).after(animate_structures), drift_stars, burning, projectiles.before(overlays), structure_effects, run_effects, villagers::villagers).after(sync_structures).run_if(resource_equals(Mode::Island)))
     .add_systems(Update, collect_events.after(mouse_actions).after(bridge_keys).after(tool_keys).before(play_sounds).before(structure_effects).run_if(resource_equals(Mode::Island)))
     .init_resource::<Landed>()
     .init_resource::<Happenings>()

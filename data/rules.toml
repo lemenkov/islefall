@@ -609,6 +609,11 @@ ground_order = ["thunder", "wind", "rain"]
 # Spell he chants (`K`), and casting he thrusts his staff the way he faces
 # (the `cardinal` labels, played once). Types without these labels walk on.
 poses = { floating = "J", praying = "K", cast_by_direction = true }
+# Nimbians stroll about each finished Temple on its own island, as in the
+# original, walking a few cells and standing a while. They are drawn by
+# the client alone and have no part in the game; remove the table to
+# leave the islands empty.
+villagers = { type = "dude", per_temple = 3, radius_cells = 5, speed_px = 10.0, pause_seconds = [1.0, 6.0] }
 # The Sun Cannon's frames are not in play order: it rests with the barrel
 # up (its default, frame 16), lowers it towards the target, fires from the
 # lowered pose and raises it again. Frame indices are the file order that

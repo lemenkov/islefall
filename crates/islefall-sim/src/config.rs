@@ -720,6 +720,26 @@ pub struct Animation {
     /// prays or casts (a High Priest's float and chants).
     #[serde(default)]
     pub poses: Poses,
+    /// Townsfolk walking about each Temple, for the eye only: they live in
+    /// the client and never touch the simulation.
+    #[serde(default)]
+    pub villagers: Option<Villagers>,
+}
+
+/// The Nimbians who stroll round a Temple.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Villagers {
+    /// The walker type, its labels the eight facings like a unit's.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub per_temple: u32,
+    /// How far from the Temple's middle they wander, in cells.
+    pub radius_cells: i32,
+    /// Walking speed in source pixels per second.
+    pub speed_px: f32,
+    /// Seconds they stand between walks, least and most.
+    pub pause_seconds: [f32; 2],
 }
 
 /// A unit's poses other than walking. A type without the named label
@@ -1613,6 +1633,9 @@ mod tests {
         assert_eq!(a.pose(false, false, true, Dir8::E), Some(("M", true)));
         assert_eq!(a.pose(false, false, true, Dir8::SW), Some(("O", true)));
         assert_eq!(a.pose(false, false, false, Dir8::S), None, "walking keeps its facing");
+        let v = a.villagers.as_ref().expect("the shipped rules have villagers");
+        assert_eq!((v.kind.as_str(), v.per_temple), ("dude", 3));
+        assert!(v.pause_seconds[0] <= v.pause_seconds[1]);
         let mut off = a.clone();
         off.poses = Poses::default();
         assert_eq!(off.pose(true, true, true, Dir8::N), None);
