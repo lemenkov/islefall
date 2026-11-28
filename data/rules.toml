@@ -653,7 +653,8 @@ flash_seconds = 0.3
 # The `anim` container holds the original's explosions: `A` a great
 # fireball, `B` a white blast, `C` a short bang, `D` a small puff; `flare`
 # holds sparkles. A missile's landing shows `impact`, a structure's end
-# `destroyed`, and a structure under construction sparkles with `building`.
+# `destroyed`, a unit's `unit_lost`, and a structure under construction
+# sparkles with `building`.
 [effects]
 fps = 20.0
 impact = { type = "anim", label = "D" }
@@ -661,6 +662,8 @@ destroyed = { type = "anim", label = "A" }
 building = { type = "flare", label = "A" }
 # A stunned priest's shield, looping round him while he is stunned.
 stunned = { type = "forcefield", label = "A" }
+# A unit killed on the ground goes with the short bang.
+unit_lost = { type = "anim", label = "C" }
 # Where an aerial attacker strikes: the Whirligig's bomb bursts (`B`; its
 # `A` frames are the falling bombs, too small to see at the target).
 strikes = { sunflyer = { type = "sunflyerbomb", label = "B" } }

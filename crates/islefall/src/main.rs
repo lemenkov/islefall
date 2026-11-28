@@ -1255,6 +1255,13 @@ fn structure_effects(
             }
         }
     }
+    // A unit killed where it stood; one whose ground fell just falls.
+    if let (Some(bang), Some(w)) = (&fx.unit_lost, sim.world.as_ref()) {
+        for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::UnitLost && w.is_ground(e.at)) {
+            let pos = cell_to_world(e.at, g) + Vec2::new(g.cell_w as f32 * 0.5, 0.0);
+            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, bang, pos, Z_UNIT + 3.0);
+        }
+    }
     // An aerial attacker's blow where it lands.
     for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Hit) {
         if let Some(art) = fx.strikes.get(&e.kind) {

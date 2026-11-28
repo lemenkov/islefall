@@ -528,6 +528,10 @@ pub struct Effects {
     /// is stunned; a plain marker when unset or missing.
     #[serde(default)]
     pub stunned: Option<EffectSprite>,
+    /// What a unit killed on the ground shows (one lost with its ground
+    /// falls instead, and shows nothing).
+    #[serde(default)]
+    pub unit_lost: Option<EffectSprite>,
     /// What shows where an aerial attacker of the keyed type strikes (the
     /// Whirligig's bomb); attackers not listed strike unseen.
     #[serde(default)]
@@ -1640,6 +1644,7 @@ mod tests {
         let art = |spell: &str| c.spells.effects.get(spell).and_then(|e| e.effect.as_ref()).map(|f| f.kind.clone());
         assert_eq!(art("bombheal").as_deref(), Some("healeffect"));
         assert_eq!(art("bombgraviton").as_deref(), Some("gravitationeffect"));
+        assert_eq!(c.effects.unit_lost.as_ref().map(|f| (f.kind.as_str(), f.label.as_str())), Some(("anim", "C")));
         assert_eq!(c.effects.strikes.get("sunflyer").map(|f| (f.kind.as_str(), f.label.as_str())), Some(("sunflyerbomb", "B")));
         let text = include_str!("../../../data/rules.toml");
         let without = Config::parse(&text.replace("stunned = { type = \"forcefield\", label = \"A\" }\n", "")).unwrap();

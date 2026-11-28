@@ -252,7 +252,8 @@ The manual has him throw a protective shield round himself that keeps him
 from being destroyed: with `priest.stun_shield` a stunned priest takes no
 further damage from anything, and the blow that stuns him leaves him at
 least one hit point. The shield is drawn with the original's `forcefield`
-frames round him (`effects.stunned`). Storm Power you earn by a kill or a
+frames round him (`effects.stunned`). A unit killed on the ground goes
+with the original's short bang (`effects.unit_lost`). Storm Power you earn by a kill or a
 salvage rises as a number over the spot and fades (`hud.earned`). An Ice Tower under construction
 grows out of the ground through the original's `growingrainblocker`
 frames instead of filling with cloud (`animation.growing`). Nimbians stroll about every
