@@ -1144,6 +1144,52 @@ fn run_effects(mut commands: Commands, data: Res<GameData>, time: Res<Time>, mut
     }
 }
 
+/// A number of Storm Power earned, rising from where it was won.
+#[derive(Component)]
+struct EarnedNumber {
+    from: Vec2,
+    age: f32,
+}
+
+/// Raise a number over every kill or salvage that paid the local player,
+/// and float the shown ones up until they fade.
+#[allow(clippy::too_many_arguments)]
+fn earned_numbers(
+    mut commands: Commands,
+    data: Res<GameData>,
+    player: Res<Player>,
+    time: Res<Time>,
+    happenings: Res<Happenings>,
+    mut shown: Query<(Entity, &mut EarnedNumber, &mut Transform, &mut TextColor)>,
+) {
+    let Some(cfg) = data.cfg.hud.earned.as_ref() else { return };
+    let g = data.grid();
+    let c = cfg.colour;
+    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Earned && e.owner == player.id) {
+        let from = cell_to_world(e.at, g) + Vec2::new(0.0, g.cell_h as f32);
+        commands.spawn((
+            Text2d::new(e.amount.to_string()),
+            TextFont { font_size: cfg.size.into(), ..default() },
+            TextColor(Color::srgba(c[0], c[1], c[2], c[3])),
+            Anchor::BOTTOM_CENTER,
+            Transform::from_translation(from.extend(Z_UNIT + 4.0)),
+            EarnedNumber { from, age: 0.0 },
+        ));
+    }
+    let life = cfg.seconds.max(0.1);
+    for (entity, mut n, mut tf, mut colour) in &mut shown {
+        n.age += time.delta_secs();
+        let t = n.age / life;
+        if t >= 1.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        tf.translation.y = n.from.y + cfg.rise_px * t;
+        // Full for the first half, then fading out.
+        colour.0 = Color::srgba(c[0], c[1], c[2], c[3] * (2.0 - 2.0 * t).min(1.0));
+    }
+}
+
 /// Explosions where structures die, and sparkles over the ones being built.
 #[allow(clippy::too_many_arguments)]
 fn structure_effects(
@@ -1538,7 +1584,7 @@ fn main() {
         Update,
         (sidebar_update, sidebar_clicks.before(mouse_actions), minimap.after(camera_keys)).run_if(resource_equals(Mode::Island)),
     )
-    .add_systems(Update, (tint_shells, animate_structures, turn_turrets.after(animate).after(animate_structures), drift_stars, burning, projectiles.before(overlays), structure_effects, run_effects, villagers::villagers).after(sync_structures).run_if(resource_equals(Mode::Island)))
+    .add_systems(Update, (tint_shells, animate_structures, turn_turrets.after(animate).after(animate_structures), drift_stars, burning, projectiles.before(overlays), structure_effects, run_effects, villagers::villagers, earned_numbers).after(sync_structures).run_if(resource_equals(Mode::Island)))
     .add_systems(Update, collect_events.after(mouse_actions).after(bridge_keys).after(tool_keys).before(play_sounds).before(structure_effects).run_if(resource_equals(Mode::Island)))
     .init_resource::<Landed>()
     .init_resource::<Happenings>()
@@ -3836,6 +3882,22 @@ fn tint_shells(
         let stage = (p * stages as f32) as u32;
         if have.contains_key(&id) {
             continue;
+        }
+        // A type the original shows rising (the Ice Tower): its growth frame for this stage.
+        if let Some(grow) = data.cfg.animation.growing.get(&kind) {
+            if let Some(shape) = lib.get_or_load(&data.install, palette, &grow.kind, &mut images, &mut layouts) {
+                let seq = animation_sequence(&shape.labels, &grow.label);
+                if !seq.is_empty() {
+                    let frame = seq[(stage as usize * seq.len() / stages as usize).min(seq.len() - 1)];
+                    commands.spawn((
+                        Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: frame }),
+                        shape.frames[frame].anchor(),
+                        Transform::from_translation(at + Vec3::new(0.0, 0.0, 0.002)),
+                        ConstructionSprite { id, stage },
+                    ));
+                    continue;
+                }
+            }
         }
         let key = (kind, atlas.index, stage);
         let handle = match cache.0.get(&key) {

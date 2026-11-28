@@ -156,6 +156,9 @@ pub struct Event {
     pub kind: String,
     pub at: Cell,
     pub owner: u8,
+    /// Storm Power of an `Earned` event; nothing for the others.
+    #[serde(default)]
+    pub amount: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -205,6 +208,9 @@ pub enum EventKind {
     TempleHalf,
     /// A priest's ground fell away and he floats.
     Floating,
+    /// Storm Power came in for a kill or a salvage: `owner` earned
+    /// `amount`, `kind` is what was destroyed or salvaged, `at` where.
+    Earned,
 }
 
 /// Why a type could not be put into production.
@@ -1855,6 +1861,7 @@ impl World {
         self.powers[slot] += refund;
         let (centre, kind) = (s.centre(), s.kind.clone());
         self.emit(EventKind::Salvaged, &kind, centre, owner);
+        self.emit_earned(&kind, centre, owner, refund);
         self.remove_structure(index);
         self.shock_bridges(centre);
         self.settle();
@@ -2016,29 +2023,30 @@ impl World {
     /// a share of the victim's Storm Power value).
     pub fn damage_structure_by(&mut self, index: usize, amount: i32, by: Option<u8>, scripts: &Scripts) {
         let Some(s) = self.structures.get(index) else { return };
-        let (victim, cost) = (s.owner, s.cost);
+        let (victim, cost, kind, at) = (s.owner, s.cost, s.kind.clone(), s.centre());
         let kills = s.max_hp > 0 && s.hp - amount <= 0;
         self.damage_structure(index, amount);
         if kills {
-            self.reward_kill(by, victim, cost, scripts);
+            self.reward_kill(by, victim, cost, &kind, at, scripts);
         }
     }
 
     pub fn damage_unit_by(&mut self, index: usize, amount: i32, by: Option<u8>, scripts: &Scripts) {
         let Some(u) = self.units.get(index) else { return };
-        let (victim, alive) = (u.owner, u.alive);
+        let (victim, alive, kind, at) = (u.owner, u.alive, u.kind.clone(), u.cell());
         let cost = self.types.get(&u.kind).map(|r| r.cost).unwrap_or(0);
         self.damage_unit(index, amount);
         if alive && !self.units[index].alive {
-            self.reward_kill(by, victim, cost, scripts);
+            self.reward_kill(by, victim, cost, &kind, at, scripts);
         }
     }
 
-    fn reward_kill(&mut self, by: Option<u8>, victim: u8, cost: i32, scripts: &Scripts) {
+    fn reward_kill(&mut self, by: Option<u8>, victim: u8, cost: i32, kind: &str, at: Cell, scripts: &Scripts) {
         let Some(k) = by.filter(|&k| k != victim) else { return };
         let reward = scripts.kill_reward(cost as i64, self.cfg.economy.kill_reward_percent as i64).unwrap_or(0);
         let slot = self.slot(k);
         self.powers[slot] += reward;
+        self.emit_earned(kind, at, k, reward);
     }
 
     /// Ground cells a player's streams reach: everything connected by land
@@ -2635,7 +2643,13 @@ impl World {
     }
 
     fn emit(&mut self, what: EventKind, kind: &str, at: Cell, owner: u8) {
-        self.events.push(Event { what, kind: kind.to_string(), at, owner });
+        self.events.push(Event { what, kind: kind.to_string(), at, owner, amount: 0 });
+    }
+
+    fn emit_earned(&mut self, kind: &str, at: Cell, owner: u8, amount: i32) {
+        if amount > 0 {
+            self.events.push(Event { what: EventKind::Earned, kind: kind.to_string(), at, owner, amount });
+        }
     }
 
     /// Everything that happened since the last call, oldest first.
@@ -4099,6 +4113,9 @@ mod tests {
         w.drop_structure_for(1, "treetwo", &tree, Cell::new(7, 1)).unwrap();
         w.step(&scripts);
         assert_eq!(w.powers[0], 1000 + 100, "a quarter of the tree's price");
+        let earned: Vec<_> = w.take_events().into_iter().filter(|e| e.what == EventKind::Earned).collect();
+        assert_eq!(earned.len(), 1, "the kill is told once");
+        assert_eq!((earned[0].owner, earned[0].amount, earned[0].kind.as_str(), earned[0].at), (0, 100, "treetwo", Cell::new(7, 1)));
         w.cfg.production.workshop_slots = vec![2, 3, 4];
         w.cfg.production.upgrade_cost_percent = 50;
         let workshop = TypeRules { foot_x: 2, foot_y: 2, is_workshop: true, cost: 600, ..TypeRules::plain() };
@@ -4307,8 +4324,10 @@ mod tests {
         let r = TypeRules { foot_x: 2, foot_y: 2, cost: 400, max_hit_points: 100, ..TypeRules::plain() };
         let i = w.drop_structure("thing", &r, Cell::new(3, 2)).unwrap();
         assert_eq!(w.powers[0], 600);
+        w.take_events();
         assert_eq!(w.salvage(i, &test_scripts()), Some(100));
         assert_eq!(w.powers[0], 700);
+        assert!(w.take_events().iter().any(|e| e.what == EventKind::Earned && e.amount == 100 && e.owner == 0), "the refund is told with its amount");
         let i = w.drop_structure("thing", &r, Cell::new(3, 2)).unwrap();
         w.damage_structure(i, 50);
         assert_eq!(w.salvage(i, &test_scripts()), Some(50), "half health, half refund");

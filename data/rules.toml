@@ -560,6 +560,9 @@ carried_scale = 0.5
 island_labels = true
 island_label_lift = 36.0
 island_label_size = 11.0
+# Storm Power you earn by a kill or a salvage rises over the spot as a
+# number and fades, as the original showed it.
+earned = { seconds = 1.6, rise_px = 22.0, size = 13.0, colour = [1.0, 0.85, 0.25, 1.0] }
 
 # How a structure's frames animate. Frames labelled `idle_label` (or the
 # label of the structure's level) loop: geysers spout, batteries turn,
@@ -575,6 +578,9 @@ island_label_size = 11.0
 # builds it.
 construction_cloud = "mcloud"
 construction_stages = 16
+# Types the original shows rising instead: the Ice Tower grows out of the
+# ground through the `growingrainblocker` type's fourteen frames.
+growing = { rainblocker = { type = "growingrainblocker", label = "P" } }
 idle_label = "A"
 # A Workshop's `A`, `B` and `C` frames are its Levels One to Three.
 levels = ["A", "B", "C"]

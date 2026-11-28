@@ -724,6 +724,11 @@ pub struct Animation {
     /// the client and never touch the simulation.
     #[serde(default)]
     pub villagers: Option<Villagers>,
+    /// Types seen rising while the stream builds them, instead of filling
+    /// with the cloud: the frames of the named type and label, in order
+    /// over the build (the Ice Tower growing out of the ground).
+    #[serde(default)]
+    pub growing: BTreeMap<String, EffectSprite>,
 }
 
 /// The Nimbians who stroll round a Temple.
@@ -830,6 +835,21 @@ pub struct Hud {
     pub island_label_lift: f32,
     #[serde(default = "default_island_label_size")]
     pub island_label_size: f32,
+    /// Storm Power the local player earns from a kill or a salvage rises
+    /// as a number over the spot, as in the original; none when unset.
+    #[serde(default)]
+    pub earned: Option<EarnedText>,
+}
+
+/// The rising number of Storm Power earned.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EarnedText {
+    /// How long it shows, how far it rises in source pixels, its size and colour.
+    pub seconds: f32,
+    pub rise_px: f32,
+    pub size: f32,
+    pub colour: [f32; 4],
 }
 
 fn yes() -> bool {
@@ -1002,6 +1022,7 @@ pub struct SoundEvents {
     pub unit_lost: SoundCue,
     pub launched: SoundCue,
     pub floating: SoundCue,
+    pub earned: SoundCue,
     pub eliminated: SoundCue,
     pub victory: SoundCue,
     pub learned: SoundCue,
@@ -1044,6 +1065,7 @@ impl SoundEvents {
             EventKind::PriestCaptured => &self.priest_captured,
             EventKind::PriestSaved => &self.priest_saved,
             EventKind::TempleHalf => &self.temple_half,
+            EventKind::Earned => &self.earned,
         }
     }
 }
@@ -1636,6 +1658,9 @@ mod tests {
         let v = a.villagers.as_ref().expect("the shipped rules have villagers");
         assert_eq!((v.kind.as_str(), v.per_temple), ("dude", 3));
         assert!(v.pause_seconds[0] <= v.pause_seconds[1]);
+        assert_eq!(a.growing.get("rainblocker").map(|g| (g.kind.as_str(), g.label.as_str())), Some(("growingrainblocker", "P")));
+        let earned = test_config().hud.earned.expect("the shipped rules show earnings");
+        assert!(earned.seconds > 0.0 && earned.size > 0.0);
         let mut off = a.clone();
         off.poses = Poses::default();
         assert_eq!(off.pose(true, true, true, Dir8::N), None);

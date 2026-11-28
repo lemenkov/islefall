@@ -252,7 +252,10 @@ The manual has him throw a protective shield round himself that keeps him
 from being destroyed: with `priest.stun_shield` a stunned priest takes no
 further damage from anything, and the blow that stuns him leaves him at
 least one hit point. The shield is drawn with the original's `forcefield`
-frames round him (`effects.stunned`). Nimbians stroll about every
+frames round him (`effects.stunned`). Storm Power you earn by a kill or a
+salvage rises as a number over the spot and fades (`hud.earned`). An Ice Tower under construction
+grows out of the ground through the original's `growingrainblocker`
+frames instead of filling with cloud (`animation.growing`). Nimbians stroll about every
 finished Temple on its island (`animation.villagers`): scenery drawn by
 the client alone, with no part in the simulation. A Whirligig's strike bursts with its
 `sunflyerbomb` frames where it lands (`effects.strikes`). Shooters go on choosing him all the same, as the
