@@ -179,7 +179,9 @@ Use `docs/ROADMAP.md` as the source of truth; this is only a quick orientation.
   world in place.
 - Network play is plain TCP with no late join as a new player, no
   server-side simulation and no TLS/QUIC.
-- There is no CI, packaging or desktop file yet. Generated art covers ground,
+- CI (`.github/workflows/ci.yml`) runs fmt, clippy with `-D warnings`, the
+  tests without an installation, and `reuse lint`; keep them green. There is
+  no packaging or desktop file yet. Generated art covers ground,
   undersides and fire; units, buildings, rims and bridges still come from the
   original installation.
 - Several rules figures are explicitly marked as guesses. Prefer a

@@ -69,8 +69,9 @@ In the order that changes the game most.
    left. Joining a running game as a new player needs a free slot, a
    home island and Storm Power for them.
 4. **Packaging.** A desktop file with the emblem (Wayland shows no
-   window icon without one), a release build workflow, and continuous
-   integration running the tests, `reuse lint`, formatting and clippy.
+   window icon without one) and a release build workflow. Continuous
+   integration already runs the tests, `reuse lint`, formatting and
+   clippy on every push.
 5. **Art of our own.** `crates/islefall-art` generates an island's
    underside and its ground from a seed. Both passed beside the
    original and are the default (`fringe.generated` and
