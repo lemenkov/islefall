@@ -52,7 +52,7 @@ impl Islet {
             .map(|(x, y)| self.covered(x, y, &wander))
             .collect();
         let at = |x: u32, y: u32| x < w && y < h && mask[(y * w + x) as usize];
-        let mut top = self.ground.surface(w, h, seed, |x, y| at(x, y));
+        let mut top = self.ground.surface(w, h, seed, at);
         // The rim: ground at the outline, lit above and to the left.
         for y in 0..h {
             for x in 0..w {

@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn avoids_expensive_cells_when_a_detour_is_cheap() {
         // A costly column at x=2 spanning y=0..3 with free ground around it.
-        let cost = |c: Cell| open_field(c).then(|| if c.x == 2 && c.y < 4 { 5 } else { 1 });
+        let cost = |c: Cell| open_field(c).then_some(if c.x == 2 && c.y < 4 { 5 } else { 1 });
         let p = find_path_costed(Cell::new(0, 1), Cell::new(4, 1), cost).unwrap();
         assert!(
             p.iter().all(|c| !(c.x == 2 && c.y < 4)),

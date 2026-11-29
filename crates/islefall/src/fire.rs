@@ -282,7 +282,6 @@ fn stand_point(
 
 /// Keep as many flames standing on every damaged structure as its damage
 /// and size call for; a flame that has burnt out is replaced elsewhere.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn flames(
     commands: &mut Commands,
     sim: &Sim,

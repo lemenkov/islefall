@@ -43,6 +43,10 @@
 //!
 //! Keys in both modes: `Space` pauses, `P` saves a screenshot.
 
+// Bevy systems receive every resource and query they touch as an
+// argument, so long parameter lists and query types are the norm here.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 mod fire;
 mod shatter;
 mod sprites;
@@ -899,7 +903,6 @@ enum CampaignButton {
 /// text asks for, the verdict when the mission is decided, and the list
 /// of missions. The world stands still while a page is open; `F1` opens
 /// the last page again, `F2` the missions.
-#[allow(clippy::too_many_arguments)]
 fn campaign_panel(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1346,7 +1349,6 @@ struct LobbyPanel;
 
 /// Draw the lobby while it is open, redrawn when its lines change; `Enter`
 /// toggles readiness, and the server starts once everyone is ready.
-#[allow(clippy::too_many_arguments)]
 fn lobby_panel(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1546,7 +1548,6 @@ struct EarnedNumber {
 
 /// Raise a number over every kill or salvage that paid the local player,
 /// and float the shown ones up until they fade.
-#[allow(clippy::too_many_arguments)]
 fn earned_numbers(
     mut commands: Commands,
     data: Res<GameData>,
@@ -1593,7 +1594,6 @@ fn earned_numbers(
 }
 
 /// Explosions where structures die, and sparkles over the ones being built.
-#[allow(clippy::too_many_arguments)]
 fn structure_effects(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -2702,7 +2702,6 @@ fn spawn_sidebar(
 
 /// Keep the panel's figures and lists current: the Storm Power, the piece
 /// queue and which build entry is the tool in hand.
-#[allow(clippy::too_many_arguments)]
 fn sidebar_update(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -2974,7 +2973,6 @@ fn sidebar_clicks(
 
 /// Redraw the minimap now and then, place the view box, and jump the
 /// camera where the map is clicked.
-#[allow(clippy::too_many_arguments)]
 fn minimap(
     sim: Res<Sim>,
     data: Res<GameData>,
@@ -4013,7 +4011,6 @@ fn sync_loops(
 
 /// A walker's steps follow its walk animation: whenever the frame passes a
 /// step point, one of the type's numbered step sounds plays at the unit.
-#[allow(clippy::too_many_arguments)]
 fn footsteps(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -4122,7 +4119,6 @@ fn verdict(w: &World, data: &GameData, me: u8) -> Option<String> {
 /// Online, the world moves only by the server's turns: every command of
 /// a turn is applied, then the turn's ticks run, the opponents act, and
 /// every so many turns the hash goes back to the server.
-#[allow(clippy::too_many_arguments)]
 fn online_step(
     world: &mut World,
     ais: &mut Vec<Ai>,
@@ -4247,7 +4243,6 @@ fn online_step(
 
 /// One turn of the server's: its commands, then its ticks with the
 /// opponents acting, then the hash when it is due.
-#[allow(clippy::too_many_arguments)]
 fn apply_turn(
     world: &mut World,
     ais: &mut [Ai],
@@ -4385,7 +4380,6 @@ struct KnowledgePanel;
 #[derive(Component)]
 struct KnowledgeButton(Option<String>);
 
-#[allow(clippy::too_many_arguments)]
 fn knowledge_chooser(
     mut commands: Commands,
     mut sim: ResMut<Sim>,
@@ -4540,7 +4534,6 @@ fn knowledge_chooser(
 
 /// Give every simulation unit its sprites, then keep them at the simulated
 /// position with the facing animation; frozen when idle.
-#[allow(clippy::too_many_arguments)]
 fn sync_units(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -4726,7 +4719,6 @@ fn unit_under(
     best.map(|(_, i)| i)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn mouse_actions(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -5201,7 +5193,6 @@ fn ghost(
 
 /// Draw a health bar over every damaged structure and unit, a ring around
 /// stunned priests, and a flash on the target of each shot fired this tick.
-#[allow(clippy::too_many_arguments)]
 fn overlays(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -5555,7 +5546,6 @@ fn overlays(
 }
 
 /// Draw the Energy circle of every source the player owns whenever structures change.
-#[allow(clippy::too_many_arguments)]
 fn sync_energy_rings(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -5889,7 +5879,6 @@ fn construction_stage(size: UVec2, real: &[u8], cloud: (UVec2, &[u8]), share: f3
 /// A structure under construction is hidden behind its construction
 /// picture, which steps through its stages as the build goes on and goes
 /// when the structure stands (or falls).
-#[allow(clippy::too_many_arguments)]
 fn tint_shells(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -6232,7 +6221,7 @@ fn sync_platforms(
             rest.remove(c);
         }
     }
-    if rest.len() > 0 {
+    if !rest.is_empty() {
         world::spawn_island(
             &mut commands,
             &data.install,
@@ -6346,7 +6335,6 @@ fn animate(
 /// Launch a missile for every shot of a new tick and fly the ones in the
 /// air: a lob from muzzle to target, spinning through its frames or turned
 /// to its bearing, and a flash where it lands.
-#[allow(clippy::too_many_arguments)]
 fn projectiles(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -6611,7 +6599,6 @@ struct Ember {
 
 /// Damaged structures burn: flames start at random points of the
 /// footprint at a rate set by the damage, rise, fade, and leave smoke.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn burning(
     mut commands: Commands,
     sim: Res<Sim>,
@@ -6738,7 +6725,6 @@ fn burning(
 /// their targets: an all-round turret swings along its ring of bearings
 /// to the target and stays there, a cannon plays its direction's sequence
 /// once per shot and rests facing that way, a thrower spins its arm once.
-#[allow(clippy::type_complexity)]
 fn animate_structures(
     mut commands: Commands,
     sim: Res<Sim>,

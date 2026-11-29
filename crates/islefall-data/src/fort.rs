@@ -143,9 +143,12 @@ fn u16_at(d: &[u8], p: usize) -> Option<usize> {
     Some(d.get(p).copied()? as usize | (d.get(p + 1).copied()? as usize) << 8)
 }
 
+/// One `c` record: its items as (block-local cell, code, payload).
+pub type Record = Vec<(u8, u8, Vec<u8>)>;
+
 /// Parse the `c` records in `d[start..end]`; `None` unless they fill the
 /// range exactly. Each record's items get block-local cells.
-fn records(d: &[u8], start: usize, end: usize) -> Option<Vec<Vec<(u8, u8, Vec<u8>)>>> {
+fn records(d: &[u8], start: usize, end: usize) -> Option<Vec<Record>> {
     let mut p = start;
     let mut out = Vec::new();
     while p < end && d[p] == 0x63 {
@@ -258,18 +261,13 @@ impl Fort {
 }
 
 /// Build a fort file from parts, for tests and for writing our own.
-pub fn encode(
-    version: u8,
-    name: &str,
-    table: &[Vec<(u8, u8, Vec<u8>)>],
-    fortresses: &[Vec<Vec<(u8, u8, Vec<u8>)>>],
-) -> Vec<u8> {
+pub fn encode(version: u8, name: &str, table: &[Record], fortresses: &[Vec<Record>]) -> Vec<u8> {
     fn chunk(out: &mut Vec<u8>, payload: &[u8]) {
         let len = payload.len() + 2;
         out.extend_from_slice(&(len as u16).to_le_bytes());
         out.extend_from_slice(payload);
     }
-    fn recs(recs: &[Vec<(u8, u8, Vec<u8>)>]) -> Vec<u8> {
+    fn recs(recs: &[Record]) -> Vec<u8> {
         let mut p = vec![2u8];
         for r in recs {
             p.push(0x63);
@@ -288,7 +286,7 @@ pub fn encode(
     chunk(&mut out, &[0; 20]);
     chunk(&mut out, &[]);
     chunk(&mut out, &[]);
-    let mut table: Vec<Vec<(u8, u8, Vec<u8>)>> = table.to_vec();
+    let mut table: Vec<Record> = table.to_vec();
     table.resize(256, Vec::new());
     chunk(&mut out, &recs(&table));
     chunk(&mut out, &[0; 122]);

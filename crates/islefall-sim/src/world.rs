@@ -1396,7 +1396,6 @@ impl World {
             s.build_ticks = build_ticks;
             s.hp = Self::shell_health(s.max_hp, self.cfg.construction.start_health_percent, 0.0);
         }
-        let mut s = s;
         s.id = self.next_structure_id;
         self.next_structure_id += 1;
         self.structures.push(s);
@@ -1793,7 +1792,7 @@ impl World {
     /// Spend a sacrifice on the Knowledge of `kind`. Returns its bit.
     pub fn learn(&mut self, owner: u8, kind: &str) -> Result<u8, String> {
         let kind = kind.to_lowercase();
-        if !self.knowledge_choices(owner).iter().any(|k| *k == kind) {
+        if !self.knowledge_choices(owner).contains(&kind) {
             return Err(format!("{kind} is not on offer"));
         }
         let bit = self
@@ -2725,6 +2724,7 @@ impl World {
 
     /// A shot's shrapnel: every enemy structure and ground unit within
     /// `range` of the hit, other than what the shot struck, takes `damage`.
+    #[allow(clippy::too_many_arguments)]
     fn splinter(
         &mut self,
         at: Cell,
@@ -4450,7 +4450,7 @@ mod tests {
             hp_per_sec: 12,
             damage_per_shot: 12,
             delay_between_shots: 1.0,
-            energy: energy.clone(),
+            energy,
             ..TypeRules::plain()
         };
         w.register_type("windarcher", archer.clone());

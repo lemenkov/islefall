@@ -24,7 +24,6 @@ pub struct Debris {
 /// Break the picture of `sprite` into chunks and set them falling from
 /// where it stood. `heft` scales the burst: 1 for an islet, less for a
 /// bridge cell.
-#[allow(clippy::too_many_arguments)]
 pub fn shatter(
     commands: &mut Commands,
     data: &GameData,

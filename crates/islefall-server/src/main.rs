@@ -193,17 +193,11 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
             Some("the game has started".into())
         } else if g.players.len() >= cfg.max_players {
             Some("the game is full".into())
-        } else if let Some(other) = g
-            .players
-            .first()
-            .filter(|p| p.data_hash != data_hash || p.map != map)
-        {
-            Some(format!(
-                "your rules or map differ from {}'s",
-                other.info.name
-            ))
         } else {
-            None
+            g.players
+                .first()
+                .filter(|p| p.data_hash != data_hash || p.map != map)
+                .map(|other| format!("your rules or map differ from {}'s", other.info.name))
         };
         if let Some(why) = refusal {
             drop(g);

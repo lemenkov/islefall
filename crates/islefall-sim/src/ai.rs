@@ -833,7 +833,7 @@ mod tests {
                 Some(AiMove::Capture { .. })
             ));
         }
-        assert!(w.units[p].alive && w.units[p].carrying == None);
+        assert!(w.units[p].alive && w.units[p].carrying.is_none());
     }
 
     #[test]

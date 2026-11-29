@@ -209,7 +209,6 @@ fn variation(cell: Cell, count: usize) -> usize {
 }
 
 /// Draw every cell of an island with the terrain set of `theme`.
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_island(
     commands: &mut Commands,
     install: &Installation,
@@ -432,7 +431,6 @@ fn tile_ramp(
 }
 
 /// One picture of ground over an island's filled cells.
-#[allow(clippy::too_many_arguments)]
 fn generated_ground(
     commands: &mut Commands,
     images: &mut Assets<Image>,
@@ -608,7 +606,6 @@ pub fn frame_colour(
 
 /// The two pictures of a generated islet for the owner's colour and the
 /// theme: the top, and the rock under it starting at the top's bottom row.
-#[allow(clippy::too_many_arguments)]
 pub fn generated_islet(
     palette: &Palette,
     ramp: Vec<[u8; 3]>,
@@ -671,7 +668,6 @@ pub fn snap(palette: &Palette, rgb: [u8; 3]) -> [u8; 3] {
 
 /// Undersides from the rock generator: one strip of rock under every run
 /// of bottom-facing rim cells, its top at the rim row's lower edge.
-#[allow(clippy::too_many_arguments)]
 fn generated_undersides(
     commands: &mut Commands,
     images: &mut Assets<Image>,
@@ -764,7 +760,6 @@ impl StructureKey {
 
 /// Draw one structure: its picture underneath, if it has one, and its
 /// animated frames.
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_structure(
     commands: &mut Commands,
     install: &Installation,
@@ -1144,7 +1139,6 @@ pub fn ring_bearings(marks: &[Option<f32>]) -> Vec<f32> {
 pub struct BridgeTile(pub Option<Cell>);
 
 /// Draw every bridge cell of the world with the tile matching its connections.
-#[allow(clippy::too_many_arguments)]
 pub fn spawn_bridges(
     commands: &mut Commands,
     install: &Installation,
@@ -1191,7 +1185,6 @@ pub fn spawn_bridges(
 /// Where a bridge meets island land, overlay the island's rim cell with the
 /// connector ramp. `bridgeconnector` frames are ordered by where the island
 /// lies from the bridge: north, east, south, west.
-#[allow(clippy::too_many_arguments)]
 fn spawn_bridge_connectors(
     commands: &mut Commands,
     install: &Installation,

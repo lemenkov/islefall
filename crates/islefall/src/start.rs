@@ -483,7 +483,7 @@ fn validate_after_scan(options: &Options, library: &Library) -> Result<(), Strin
         let local = library
             .local_maps
             .iter()
-            .any(|m| m.eq_ignore_ascii_case(&map));
+            .any(|m| m.eq_ignore_ascii_case(map));
         let scenario = library.forts.contains(map);
         if !local && !scenario {
             return Err(format!(

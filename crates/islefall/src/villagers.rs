@@ -29,7 +29,6 @@ pub struct Villager {
 
 /// Keep `per_temple` Nimbians about every finished Temple and walk them
 /// from spot to spot on its island, standing a while between walks.
-#[allow(clippy::too_many_arguments)]
 pub fn villagers(
     mut commands: Commands,
     sim: Res<Sim>,
