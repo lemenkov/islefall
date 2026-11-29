@@ -17,8 +17,8 @@ use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 
-use islefall_data::campaign::Difficulty;
 use islefall_data::Installation;
+use islefall_data::campaign::Difficulty;
 use islefall_sim::{Config, Scripts};
 
 const BG: Color = Color::srgb(0.035, 0.045, 0.085);
@@ -74,7 +74,14 @@ impl FieldKind {
         }
     }
 
-    const ORDER: [FieldKind; 6] = [FieldKind::Install, FieldKind::Data, FieldKind::Map, FieldKind::Players, FieldKind::Name, FieldKind::Server];
+    const ORDER: [FieldKind; 6] = [
+        FieldKind::Install,
+        FieldKind::Data,
+        FieldKind::Map,
+        FieldKind::Players,
+        FieldKind::Name,
+        FieldKind::Server,
+    ];
 }
 
 /// What the screen is currently editing.
@@ -123,12 +130,27 @@ struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        let install = std::env::var("NETSTORM_DIR").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(default_install);
+        let install = std::env::var("NETSTORM_DIR")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(default_install);
         let data = super::data_dir().display().to_string();
-        let map = std::env::var("ISLEFALL_MAP").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "demo".into());
-        let players = std::env::var("ISLEFALL_PLAYERS").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "4".into());
-        let name = std::env::var("ISLEFALL_NAME").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(super::whoami);
-        let server = std::env::var("ISLEFALL_JOIN").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "127.0.0.1:7777".into());
+        let map = std::env::var("ISLEFALL_MAP")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "demo".into());
+        let players = std::env::var("ISLEFALL_PLAYERS")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "4".into());
+        let name = std::env::var("ISLEFALL_NAME")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(super::whoami);
+        let server = std::env::var("ISLEFALL_JOIN")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "127.0.0.1:7777".into());
         let mode = if std::env::var("ISLEFALL_JOIN").is_ok_and(|v| !v.trim().is_empty()) {
             StartMode::Online
         } else if env_on("ISLEFALL_CAMPAIGN") {
@@ -136,7 +158,10 @@ impl Default for Options {
         } else {
             StartMode::Skirmish
         };
-        let difficulty = std::env::var("ISLEFALL_DIFFICULTY").ok().and_then(|d| Difficulty::parse(&d)).unwrap_or_default();
+        let difficulty = std::env::var("ISLEFALL_DIFFICULTY")
+            .ok()
+            .and_then(|d| Difficulty::parse(&d))
+            .unwrap_or_default();
         Options { install, data, map, players, name, server, mode, difficulty, message: "Set the folders, choose how to play, then press Start; Scan lists maps first. Tab moves between fields.".into() }
     }
 }
@@ -176,8 +201,14 @@ impl Options {
     /// child never sees the screen again: `ISLEFALL_START=0`.
     fn environment(&self) -> BTreeMap<&'static str, String> {
         let mut env = BTreeMap::new();
-        env.insert("NETSTORM_DIR", expand_path(&self.install).display().to_string());
-        env.insert("ISLEFALL_DATA", expand_path(&self.data).display().to_string());
+        env.insert(
+            "NETSTORM_DIR",
+            expand_path(&self.install).display().to_string(),
+        );
+        env.insert(
+            "ISLEFALL_DATA",
+            expand_path(&self.data).display().to_string(),
+        );
         env.insert("ISLEFALL_NAME", self.name.trim().to_string());
         env.insert("ISLEFALL_DIFFICULTY", self.difficulty_name().to_string());
         env.insert("ISLEFALL_START", "0".into());
@@ -193,7 +224,9 @@ impl Options {
                 env.insert("ISLEFALL_JOIN", self.server.trim().to_string());
             }
         }
-        if self.map.trim().to_ascii_lowercase().starts_with("random") && matches!(self.mode, StartMode::Skirmish | StartMode::Online) {
+        if self.map.trim().to_ascii_lowercase().starts_with("random")
+            && matches!(self.mode, StartMode::Skirmish | StartMode::Online)
+        {
             env.insert("ISLEFALL_PLAYERS", self.players.trim().to_string());
         }
         env
@@ -223,8 +256,12 @@ struct ScanKey {
 /// campaign, mission, network game or viewer mode) opens the game itself.
 pub fn requested() -> bool {
     let explicit = std::env::var("ISLEFALL_START").ok();
-    let direct = env_nonempty("ISLEFALL_MAP") || env_nonempty("ISLEFALL_MISSION") || env_on("ISLEFALL_CAMPAIGN") || env_nonempty("ISLEFALL_JOIN");
-    let viewer = std::env::var("ISLEFALL_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("viewer"));
+    let direct = env_nonempty("ISLEFALL_MAP")
+        || env_nonempty("ISLEFALL_MISSION")
+        || env_on("ISLEFALL_CAMPAIGN")
+        || env_nonempty("ISLEFALL_JOIN");
+    let viewer =
+        std::env::var("ISLEFALL_MODE").is_ok_and(|m| m.trim().eq_ignore_ascii_case("viewer"));
     should_show(explicit.as_deref(), direct, viewer)
 }
 
@@ -241,26 +278,46 @@ fn env_nonempty(name: &str) -> bool {
 }
 
 fn env_on(name: &str) -> bool {
-    std::env::var(name).is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "no" | "off" | "false"))
+    std::env::var(name).is_ok_and(|v| {
+        !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "" | "0" | "no" | "off" | "false"
+        )
+    })
 }
 
 /// A directory that looks like a NetStorm installation, for the first
 /// run. The player can still type another one.
 fn default_install() -> String {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
     let mut candidates = Vec::new();
     if let Some(home) = &home {
-        candidates.extend([home.join("games/NetStorm"), home.join("NetStorm"), home.join(".local/share/NetStorm")]);
+        candidates.extend([
+            home.join("games/NetStorm"),
+            home.join("NetStorm"),
+            home.join(".local/share/NetStorm"),
+        ]);
     }
     candidates.push(PathBuf::from("NetStorm"));
-    candidates.into_iter().find(|p| p.join("netstorm.tarc").is_file()).or_else(|| home.map(|h| h.join("games/NetStorm"))).unwrap_or_else(|| PathBuf::from("NetStorm")).display().to_string()
+    candidates
+        .into_iter()
+        .find(|p| p.join("netstorm.tarc").is_file())
+        .or_else(|| home.map(|h| h.join("games/NetStorm")))
+        .unwrap_or_else(|| PathBuf::from("NetStorm"))
+        .display()
+        .to_string()
 }
 
 /// Expand the `~` a player may type; surrounding quotes are ignored.
 fn expand_path(raw: &str) -> PathBuf {
     let path = raw.trim().trim_matches('"').trim_matches('\'');
     if path == "~" {
-        return std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(path));
+        return std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(path));
     }
     if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
@@ -277,7 +334,16 @@ fn local_maps(data: &Path) -> Vec<String> {
             dir.flatten()
                 .filter_map(|e| {
                     let path = e.path();
-                    (path.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("toml"))).then(|| path.file_stem().and_then(|x| x.to_str()).map(|x| x.to_string())).flatten()
+                    (path
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case("toml")))
+                    .then(|| {
+                        path.file_stem()
+                            .and_then(|x| x.to_str())
+                            .map(|x| x.to_string())
+                    })
+                    .flatten()
                 })
                 .collect()
         })
@@ -294,16 +360,29 @@ fn scan(options: &Options) -> Result<Library, String> {
     let install_dir = expand_path(&options.install);
     let data_dir = expand_path(&options.data);
     if !install_dir.is_dir() {
-        return Err(format!("NetStorm folder {} does not exist", install_dir.display()));
+        return Err(format!(
+            "NetStorm folder {} does not exist",
+            install_dir.display()
+        ));
     }
     if !data_dir.join("rules.toml").is_file() {
-        return Err(format!("Data folder {} has no rules.toml", data_dir.display()));
+        return Err(format!(
+            "Data folder {} has no rules.toml",
+            data_dir.display()
+        ));
     }
-    let cfg = Config::load(data_dir.join("rules.toml")).map_err(|e| format!("{}: {e}", data_dir.join("rules.toml").display()))?;
-    Scripts::load(data_dir.join("scripts/rules.rhai")).map_err(|e| format!("{}: {e}", data_dir.join("scripts/rules.rhai").display()))?;
-    let install = Installation::load(&install_dir).map_err(|e| format!("NetStorm data in {}: {e}", install_dir.display()))?;
+    let cfg = Config::load(data_dir.join("rules.toml"))
+        .map_err(|e| format!("{}: {e}", data_dir.join("rules.toml").display()))?;
+    Scripts::load(data_dir.join("scripts/rules.rhai"))
+        .map_err(|e| format!("{}: {e}", data_dir.join("scripts/rules.rhai").display()))?;
+    let install = Installation::load(&install_dir)
+        .map_err(|e| format!("NetStorm data in {}: {e}", install_dir.display()))?;
     if install.palette(&cfg.controls.palette).is_none() {
-        return Err(format!("palette {} is not in {}/d", cfg.controls.palette, install_dir.display()));
+        return Err(format!(
+            "palette {} is not in {}/d",
+            cfg.controls.palette,
+            install_dir.display()
+        ));
     }
     let local_maps = local_maps(&data_dir);
     let forts: BTreeSet<String> = install
@@ -315,7 +394,12 @@ fn scan(options: &Options) -> Result<Library, String> {
         .collect();
     let chapters = islefall_data::campaign::chapters(&install.archive, options.difficulty);
     let campaign_missions: usize = chapters.iter().map(|c| c.missions.len()).sum();
-    let first_mission = chapters.iter().flat_map(|c| &c.missions).next().map(|e| e.label.clone()).unwrap_or_default();
+    let first_mission = chapters
+        .iter()
+        .flat_map(|c| &c.missions)
+        .next()
+        .map(|e| e.label.clone())
+        .unwrap_or_default();
     let summary = format!(
         "{} types, {} palettes, {} local maps, {} archive scenarios. Campaign: {} chapters, {} missions{}.",
         install.types.len(),
@@ -324,11 +408,19 @@ fn scan(options: &Options) -> Result<Library, String> {
         forts.len(),
         chapters.len(),
         campaign_missions,
-        if first_mission.is_empty() { String::new() } else { format!(", first: {first_mission}") }
+        if first_mission.is_empty() {
+            String::new()
+        } else {
+            format!(", first: {first_mission}")
+        }
     );
     Ok(Library {
         scanned: true,
-        key: Some(ScanKey { install: options.install.trim().to_string(), data: options.data.trim().to_string(), difficulty: options.difficulty }),
+        key: Some(ScanKey {
+            install: options.install.trim().to_string(),
+            data: options.data.trim().to_string(),
+            difficulty: options.difficulty,
+        }),
         local_maps,
         forts,
         campaign_missions,
@@ -337,7 +429,11 @@ fn scan(options: &Options) -> Result<Library, String> {
 }
 
 fn ensure_scanned(options: &Options, library: &mut Library) -> Result<(), String> {
-    let key = ScanKey { install: options.install.trim().to_string(), data: options.data.trim().to_string(), difficulty: options.difficulty };
+    let key = ScanKey {
+        install: options.install.trim().to_string(),
+        data: options.data.trim().to_string(),
+        difficulty: options.difficulty,
+    };
     if library.scanned && library.key.as_ref() == Some(&key) {
         return Ok(());
     }
@@ -368,22 +464,40 @@ fn validate_after_scan(options: &Options, library: &Library) -> Result<(), Strin
         return Err("Online play needs a server address".into());
     }
     if options.mode == StartMode::Campaign {
-        return if library.campaign_missions == 0 { Err("This installation has no campaign chapters".into()) } else { Ok(()) };
+        return if library.campaign_missions == 0 {
+            Err("This installation has no campaign chapters".into())
+        } else {
+            Ok(())
+        };
     }
     let typed = options.map.trim().to_ascii_lowercase();
-    let map = typed.strip_suffix(".toml").or_else(|| typed.strip_suffix(".fort")).unwrap_or(&typed);
+    let map = typed
+        .strip_suffix(".toml")
+        .or_else(|| typed.strip_suffix(".fort"))
+        .unwrap_or(&typed);
     if map.is_empty() {
         return Err("Choose a map (demo, range, random, or a scenario name)".into());
     }
     let random = map == "random" || map.starts_with("random:");
     if !random {
-        let local = library.local_maps.iter().any(|m| m.eq_ignore_ascii_case(&map));
+        let local = library
+            .local_maps
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case(&map));
         let scenario = library.forts.contains(map);
         if !local && !scenario {
-            return Err(format!("Map \"{}\" is neither in {}/maps nor a scenario in the archive", options.map.trim(), expand_path(&options.data).display()));
+            return Err(format!(
+                "Map \"{}\" is neither in {}/maps nor a scenario in the archive",
+                options.map.trim(),
+                expand_path(&options.data).display()
+            ));
         }
     } else {
-        let players = options.players.trim().parse::<usize>().map_err(|_| "Players must be a number from 2 to 8".to_string())?;
+        let players = options
+            .players
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| "Players must be a number from 2 to 8".to_string())?;
         if !(2..=8).contains(&players) {
             return Err("Players must be a number from 2 to 8".into());
         }
@@ -394,7 +508,8 @@ fn validate_after_scan(options: &Options, library: &Library) -> Result<(), Strin
 /// Re-execute the program with the screen's choices. On Unix `exec`
 /// replaces this process; elsewhere a child is started and this one leaves.
 fn launch(options: &Options) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("Cannot find the game's own program: {e}"))?;
+    let exe =
+        std::env::current_exe().map_err(|e| format!("Cannot find the game's own program: {e}"))?;
     let mut cmd = std::process::Command::new(exe);
     cmd.args(std::env::args_os().skip(1));
     for name in [
@@ -430,10 +545,16 @@ fn launch(options: &Options) -> Result<(), String> {
 pub fn run() {
     let mut app = App::new();
     app.add_plugins(
-        DefaultPlugins.set(ImagePlugin::default_nearest()).set(WindowPlugin {
-            primary_window: Some(Window { title: "Islefall".into(), resolution: (1120, 760).into(), ..default() }),
-            ..default()
-        }),
+        DefaultPlugins
+            .set(ImagePlugin::default_nearest())
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Islefall".into(),
+                    resolution: (1120, 760).into(),
+                    ..default()
+                }),
+                ..default()
+            }),
     )
     .insert_resource(ClearColor(BG))
     .init_resource::<Options>()
@@ -457,8 +578,14 @@ pub fn run() {
         ),
     );
     if let Ok(path) = std::env::var("ISLEFALL_SCREENSHOT") {
-        let delay = std::env::var("ISLEFALL_SCREENSHOT_AT").ok().and_then(|s| s.parse().ok()).unwrap_or(2.0);
-        app.insert_resource(super::AutoScreenshot { path, delay: Timer::from_seconds(delay, TimerMode::Once) });
+        let delay = std::env::var("ISLEFALL_SCREENSHOT_AT")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(2.0);
+        app.insert_resource(super::AutoScreenshot {
+            path,
+            delay: Timer::from_seconds(delay, TimerMode::Once),
+        });
         app.add_systems(Update, super::auto_screenshot);
     }
     app.run();
@@ -535,9 +662,26 @@ fn spawn_screen(mut commands: Commands, options: Res<Options>) {
 
 fn spawn_field(parent: &mut ChildSpawnerCommands, kind: FieldKind) {
     parent
-        .spawn((Node { width: percent(100), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: px(10), ..default() },))
+        .spawn((Node {
+            width: percent(100),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: px(10),
+            ..default()
+        },))
         .with_children(|row| {
-            row.spawn((Text::new(kind.label()), TextFont { font_size: 15.0.into(), ..default() }, TextColor(MUTED), Node { width: px(145), ..default() }));
+            row.spawn((
+                Text::new(kind.label()),
+                TextFont {
+                    font_size: 15.0.into(),
+                    ..default()
+                },
+                TextColor(MUTED),
+                Node {
+                    width: px(145),
+                    ..default()
+                },
+            ));
             spawn_field_box(row, kind, true);
         });
 }
@@ -565,7 +709,15 @@ fn spawn_field_box(parent: &mut ChildSpawnerCommands, kind: FieldKind, wide: boo
             BorderColor::all(BORDER),
         ))
         .with_children(|field| {
-            field.spawn((Text::new(""), TextFont { font_size: 15.0.into(), ..default() }, TextColor(TEXT), FieldText(kind)));
+            field.spawn((
+                Text::new(""),
+                TextFont {
+                    font_size: 15.0.into(),
+                    ..default()
+                },
+                TextColor(TEXT),
+                FieldText(kind),
+            ));
         });
 }
 
@@ -574,16 +726,33 @@ fn spawn_action(parent: &mut ChildSpawnerCommands, label: &str, action: StartAct
         .spawn((
             Button,
             action,
-            Node { height: px(28), padding: UiRect::axes(px(10), px(3)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border: UiRect::all(px(1)), ..default() },
+            Node {
+                height: px(28),
+                padding: UiRect::axes(px(10), px(3)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1)),
+                ..default()
+            },
             BackgroundColor(BUTTON),
             BorderColor::all(BORDER),
         ))
         .with_children(|b| {
-            b.spawn((Text::new(label), TextFont { font_size: 15.0.into(), ..default() }, TextColor(TEXT)));
+            b.spawn((
+                Text::new(label),
+                TextFont {
+                    font_size: 15.0.into(),
+                    ..default()
+                },
+                TextColor(TEXT),
+            ));
         });
 }
 
-fn focus_fields(fields: Query<(&Interaction, &StartField), Changed<Interaction>>, mut focus: ResMut<FocusedField>) {
+fn focus_fields(
+    fields: Query<(&Interaction, &StartField), Changed<Interaction>>,
+    mut focus: ResMut<FocusedField>,
+) {
     for (interaction, field) in &fields {
         if *interaction == Interaction::Pressed {
             focus.0 = Some(field.0);
@@ -646,8 +815,14 @@ fn type_fields(
 
 fn next_field(current: Option<FieldKind>, backwards: bool) -> FieldKind {
     let order = FieldKind::ORDER;
-    let at = current.and_then(|k| order.iter().position(|f| *f == k)).unwrap_or_else(|| if backwards { 0 } else { order.len() - 1 });
-    let next = if backwards { (at + order.len() - 1) % order.len() } else { (at + 1) % order.len() };
+    let at = current
+        .and_then(|k| order.iter().position(|f| *f == k))
+        .unwrap_or_else(|| if backwards { 0 } else { order.len() - 1 });
+    let next = if backwards {
+        (at + order.len() - 1) % order.len()
+    } else {
+        (at + 1) % order.len()
+    };
     order[next]
 }
 
@@ -669,9 +844,15 @@ fn actions(
             }
             StartAction::Difficulty(difficulty) => {
                 options.difficulty = *difficulty;
-                if library.scanned && library.key.as_ref().is_some_and(|k| k.difficulty != *difficulty) {
+                if library.scanned
+                    && library
+                        .key
+                        .as_ref()
+                        .is_some_and(|k| k.difficulty != *difficulty)
+                {
                     library.scanned = false;
-                    options.message = "Difficulty changed; scan the data again to refresh the campaign.".into();
+                    options.message =
+                        "Difficulty changed; scan the data again to refresh the campaign.".into();
                 }
             }
             StartAction::Map(map) => {
@@ -679,7 +860,9 @@ fn actions(
                 options.message = format!("Map: {map}");
             }
             StartAction::Scan => match ensure_scanned(&options, &mut library) {
-                Ok(()) => options.message = "Game data found; choose a game and press Start.".into(),
+                Ok(()) => {
+                    options.message = "Game data found; choose a game and press Start.".into()
+                }
                 Err(e) => {
                     *library = Library::default();
                     options.message = e;
@@ -693,7 +876,15 @@ fn actions(
     }
 }
 
-fn style_actions(options: Res<Options>, mut buttons: Query<(&StartAction, &Interaction, &mut BackgroundColor, &mut BorderColor)>) {
+fn style_actions(
+    options: Res<Options>,
+    mut buttons: Query<(
+        &StartAction,
+        &Interaction,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+) {
     for (action, interaction, mut background, mut border) in &mut buttons {
         let selected = match action {
             StartAction::Mode(mode) => options.mode == *mode,
@@ -702,25 +893,53 @@ fn style_actions(options: Res<Options>, mut buttons: Query<(&StartAction, &Inter
             _ => false,
         };
         let hovered = !matches!(interaction, Interaction::None);
-        background.0 = if selected { SELECTED } else if hovered { BUTTON_HOVER } else { BUTTON };
+        background.0 = if selected {
+            SELECTED
+        } else if hovered {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        };
         *border = BorderColor::all(if selected { GOLD } else { BORDER });
     }
 }
 
-fn style_fields(focus: Res<FocusedField>, mut fields: Query<(&StartField, &Interaction, &mut BackgroundColor, &mut BorderColor)>) {
+fn style_fields(
+    focus: Res<FocusedField>,
+    mut fields: Query<(
+        &StartField,
+        &Interaction,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+) {
     for (field, interaction, mut background, mut border) in &mut fields {
         let focused = focus.0 == Some(field.0);
         let hovered = !matches!(interaction, Interaction::None);
-        background.0 = if focused { Color::srgba(0.08, 0.1, 0.18, 0.95) } else if hovered { BUTTON } else { FIELD };
+        background.0 = if focused {
+            Color::srgba(0.08, 0.1, 0.18, 0.95)
+        } else if hovered {
+            BUTTON
+        } else {
+            FIELD
+        };
         *border = BorderColor::all(if focused { GOLD } else { BORDER });
     }
 }
 
-fn refresh_fields(options: Res<Options>, focus: Res<FocusedField>, mut texts: Query<(&FieldText, &mut Text)>) {
+fn refresh_fields(
+    options: Res<Options>,
+    focus: Res<FocusedField>,
+    mut texts: Query<(&FieldText, &mut Text)>,
+) {
     for (field, mut text) in &mut texts {
         let value = options.field(field.0);
         let shown = if value.is_empty() {
-            if focus.0 == Some(field.0) { "|".to_string() } else { "(empty)".to_string() }
+            if focus.0 == Some(field.0) {
+                "|".to_string()
+            } else {
+                "(empty)".to_string()
+            }
         } else if focus.0 == Some(field.0) {
             format!("{value}|")
         } else {
@@ -741,7 +960,11 @@ fn refresh_status(options: Res<Options>, mut texts: Query<&mut Text, With<Status
 }
 
 fn refresh_library_text(library: Res<Library>, mut texts: Query<&mut Text, With<LibraryText>>) {
-    let shown = if library.scanned { library.summary.clone() } else { "Scan the game data to list maps and the campaign.".into() };
+    let shown = if library.scanned {
+        library.summary.clone()
+    } else {
+        "Scan the game data to list maps and the campaign.".into()
+    };
     for mut text in &mut texts {
         if text.0 != shown {
             text.0 = shown.clone();
@@ -749,7 +972,11 @@ fn refresh_library_text(library: Res<Library>, mut texts: Query<&mut Text, With<
     }
 }
 
-fn refresh_map_buttons(mut commands: Commands, library: Res<Library>, buttons: Query<Entity, With<MapButtons>>) {
+fn refresh_map_buttons(
+    mut commands: Commands,
+    library: Res<Library>,
+    buttons: Query<Entity, With<MapButtons>>,
+) {
     if !library.is_changed() {
         return;
     }
@@ -757,7 +984,14 @@ fn refresh_map_buttons(mut commands: Commands, library: Res<Library>, buttons: Q
         commands.entity(entity).despawn_children();
         commands.entity(entity).with_children(|row| {
             if !library.scanned {
-                row.spawn((Text::new("scan the folder to list them"), TextFont { font_size: 13.0.into(), ..default() }, TextColor(MUTED)));
+                row.spawn((
+                    Text::new("scan the folder to list them"),
+                    TextFont {
+                        font_size: 13.0.into(),
+                        ..default()
+                    },
+                    TextColor(MUTED),
+                ));
                 return;
             }
             for map in &library.local_maps {
@@ -821,7 +1055,10 @@ mod tests {
         options.mode = StartMode::Online;
         options.name = "  Ada  ".into();
         let env = options.environment();
-        assert_eq!(env.get("ISLEFALL_JOIN"), Some(&"127.0.0.1:7777".to_string()));
+        assert_eq!(
+            env.get("ISLEFALL_JOIN"),
+            Some(&"127.0.0.1:7777".to_string())
+        );
         assert_eq!(env.get("ISLEFALL_NAME"), Some(&"Ada".to_string()));
         assert_eq!(env.get("ISLEFALL_MAP"), Some(&"range".to_string()));
     }
@@ -831,7 +1068,10 @@ mod tests {
         let mut options = options();
         options.map = "random:42".into();
         options.players = "3".into();
-        assert_eq!(options.environment().get("ISLEFALL_PLAYERS"), Some(&"3".to_string()));
+        assert_eq!(
+            options.environment().get("ISLEFALL_PLAYERS"),
+            Some(&"3".to_string())
+        );
     }
 
     #[test]
@@ -855,8 +1095,14 @@ mod tests {
     fn tab_walks_the_fields_round_and_round() {
         assert_eq!(next_field(None, false), FieldKind::Install);
         assert_eq!(next_field(Some(FieldKind::Install), false), FieldKind::Data);
-        assert_eq!(next_field(Some(FieldKind::Server), false), FieldKind::Install);
-        assert_eq!(next_field(Some(FieldKind::Install), true), FieldKind::Server);
+        assert_eq!(
+            next_field(Some(FieldKind::Server), false),
+            FieldKind::Install
+        );
+        assert_eq!(
+            next_field(Some(FieldKind::Install), true),
+            FieldKind::Server
+        );
     }
 
     fn library() -> Library {
@@ -879,7 +1125,11 @@ mod tests {
         assert!(validate_after_scan(&scenario, &library).is_ok());
         let mut missing = options();
         missing.map = "atlantis".into();
-        assert!(validate_after_scan(&missing, &library).unwrap_err().contains("neither"));
+        assert!(
+            validate_after_scan(&missing, &library)
+                .unwrap_err()
+                .contains("neither")
+        );
     }
 
     #[test]
@@ -904,10 +1154,18 @@ mod tests {
         let mut online = options();
         online.mode = StartMode::Online;
         online.server = "  ".into();
-        assert!(validate_after_scan(&online, &library()).unwrap_err().contains("server"));
+        assert!(
+            validate_after_scan(&online, &library())
+                .unwrap_err()
+                .contains("server")
+        );
         online.server = "host:7777".into();
         assert!(validate_after_scan(&online, &library()).is_ok());
         online.name = "  ".into();
-        assert!(validate_after_scan(&online, &library()).unwrap_err().contains("name"));
+        assert!(
+            validate_after_scan(&online, &library())
+                .unwrap_err()
+                .contains("name")
+        );
     }
 }

@@ -8,11 +8,11 @@
 //! to the open end of another bridge". The exact shipped catalogue is not
 //! in the data files, so this is a plausible set that can be adjusted.
 
-use serde::{Deserialize, Serialize};
-use rand::{RngExt as _, SeedableRng};
-use rand_pcg::Pcg32;
 use crate::config::PieceDef;
 use crate::grid::Cell;
+use rand::{RngExt as _, SeedableRng};
+use rand_pcg::Pcg32;
+use serde::{Deserialize, Serialize};
 
 /// A piece shape as offsets from its origin cell, normalised so that the
 /// smallest x and y offsets are zero.
@@ -24,13 +24,19 @@ pub struct Piece {
 
 impl Piece {
     pub fn new(name: &str, cells: &[(i32, i32)]) -> Piece {
-        let mut p = Piece { name: name.to_string(), cells: cells.to_vec() };
+        let mut p = Piece {
+            name: name.to_string(),
+            cells: cells.to_vec(),
+        };
         p.normalise();
         p
     }
 
     pub fn from_def(def: &PieceDef) -> Piece {
-        Piece::new(&def.name, &def.cells.iter().map(|c| (c[0], c[1])).collect::<Vec<_>>())
+        Piece::new(
+            &def.name,
+            &def.cells.iter().map(|c| (c[0], c[1])).collect::<Vec<_>>(),
+        )
     }
 
     fn normalise(&mut self) {
@@ -45,7 +51,10 @@ impl Piece {
 
     /// The piece turned a quarter turn clockwise on screen.
     pub fn rotated(&self) -> Piece {
-        let mut p = Piece { name: self.name.clone(), cells: self.cells.iter().map(|&(x, y)| (-y, x)).collect() };
+        let mut p = Piece {
+            name: self.name.clone(),
+            cells: self.cells.iter().map(|&(x, y)| (-y, x)).collect(),
+        };
         p.normalise();
         p
     }
@@ -78,7 +87,12 @@ pub struct PieceQueue {
 
 impl PieceQueue {
     pub fn new(catalogue: Vec<Piece>, slots: usize, seed: u64) -> PieceQueue {
-        let mut q = PieceQueue { slots: Vec::new(), born: Vec::new(), catalogue, rng: Pcg32::seed_from_u64(seed) };
+        let mut q = PieceQueue {
+            slots: Vec::new(),
+            born: Vec::new(),
+            catalogue,
+            rng: Pcg32::seed_from_u64(seed),
+        };
         if q.catalogue.is_empty() {
             return q;
         }
@@ -93,7 +107,9 @@ impl PieceQueue {
     /// Whether the piece in `slot` is still cracked at tick `now`, having
     /// been on offer for less than `harden` ticks.
     pub fn fresh(&self, slot: usize, now: u64, harden: u32) -> bool {
-        self.born.get(slot).is_some_and(|&b| now.saturating_sub(b) < harden as u64)
+        self.born
+            .get(slot)
+            .is_some_and(|&b| now.saturating_sub(b) < harden as u64)
     }
 
     pub fn from_defs(defs: &[PieceDef], slots: usize, seed: u64) -> PieceQueue {
@@ -139,11 +155,19 @@ mod tests {
     #[test]
     fn cells_at_offsets_origin() {
         let two = Piece::new("two", &[(0, 0), (1, 0)]);
-        assert_eq!(two.cells_at(Cell::new(5, 7)), vec![Cell::new(5, 7), Cell::new(6, 7)]);
+        assert_eq!(
+            two.cells_at(Cell::new(5, 7)),
+            vec![Cell::new(5, 7), Cell::new(6, 7)]
+        );
     }
 
     fn catalogue() -> Vec<Piece> {
-        crate::config::test_config().bridges.pieces.iter().map(Piece::from_def).collect()
+        crate::config::test_config()
+            .bridges
+            .pieces
+            .iter()
+            .map(Piece::from_def)
+            .collect()
     }
 
     #[test]

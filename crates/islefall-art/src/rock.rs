@@ -33,7 +33,16 @@ pub struct Rock {
 impl Default for Rock {
     fn default() -> Rock {
         Rock {
-            ramp: vec![[20, 10, 4], [44, 22, 8], [70, 36, 12], [98, 52, 18], [126, 70, 24], [152, 90, 34], [178, 112, 46], [200, 136, 64]],
+            ramp: vec![
+                [20, 10, 4],
+                [44, 22, 8],
+                [70, 36, 12],
+                [98, 52, 18],
+                [126, 70, 24],
+                [152, 90, 34],
+                [178, 112, 46],
+                [200, 136, 64],
+            ],
             depth_min: 22,
             depth_max: 42,
             end_depth: 7,
@@ -70,12 +79,19 @@ impl Rock {
                 let xf = x as f64;
                 // Lobes swell and shrink slowly; teeth are ridges turned
                 // downwards and sharpened, so they end in points.
-                let lobes = 0.5 + 0.5 * (big.get([xf / self.lobe, 0.37]) + 0.5 * big.get([xf / (self.lobe * 0.45), 7.1])) / 1.5;
+                let lobes = 0.5
+                    + 0.5
+                        * (big.get([xf / self.lobe, 0.37])
+                            + 0.5 * big.get([xf / (self.lobe * 0.45), 7.1]))
+                        / 1.5;
                 let ridge = 1.0 - small.get([xf / self.tooth, 3.3]).abs();
                 let teeth = ridge.powf(2.6);
                 let edge = (x.min(width - 1 - x) as f64 / self.taper.max(1) as f64).min(1.0);
-                let full = self.depth_min as f64 + (self.depth_max.saturating_sub(self.depth_min)) as f64 * (0.6 * lobes + 0.4 * teeth);
-                let d = self.end_depth as f64 + smoothstep(edge) * (full - self.end_depth as f64).max(0.0);
+                let full = self.depth_min as f64
+                    + (self.depth_max.saturating_sub(self.depth_min)) as f64
+                        * (0.6 * lobes + 0.4 * teeth);
+                let d = self.end_depth as f64
+                    + smoothstep(edge) * (full - self.end_depth as f64).max(0.0);
                 d.round().max(1.0) as u32
             })
             .collect()
@@ -100,11 +116,22 @@ impl Rock {
             let strata = 0.1 * grain.get([x as f64 / 3.1, 0.5]);
             for y in 0..d {
                 let v = y as f64 / d.max(1) as f64;
-                let mut b = 0.5 - 0.32 * v + facing + strata + 0.07 * grain.get([x as f64 / 2.2, y as f64 / 2.6]);
+                let mut b = 0.5 - 0.32 * v
+                    + facing
+                    + strata
+                    + 0.07 * grain.get([x as f64 / 2.2, y as f64 / 2.6]);
                 if y < 2 {
                     b -= 0.18;
                 }
-                pic.put(x, y, if y + 1 == d { darkest } else { shade(&self.ramp, b, x, y) });
+                pic.put(
+                    x,
+                    y,
+                    if y + 1 == d {
+                        darkest
+                    } else {
+                        shade(&self.ramp, b, x, y)
+                    },
+                );
             }
         }
         // Stalactites grow out of the mass: overlapping, of many widths,
@@ -118,7 +145,11 @@ impl Rock {
             let w = 4.0 + (hash(seed, k * 5 + 2) % 90) as f64 / 10.0;
             let mid = centre0.round().clamp(0.0, width as f64 - 1.0) as usize;
             let r = hash(seed, k * 5 + 3) % 100;
-            let reach = if r < 14 { 1.0 } else { 0.62 + 0.3 * (r as f64 / 100.0) };
+            let reach = if r < 14 {
+                1.0
+            } else {
+                0.62 + 0.3 * (r as f64 / 100.0)
+            };
             let len = ((envelope[mid] as f64 * reach).round() as u32).clamp(3, height);
             let tone = 0.36 + 0.24 * (hash(seed, k * 5 + 4) % 100) as f64 / 100.0;
             let start = (envelope[mid] as f64 * 0.3) as u32;
@@ -127,13 +158,29 @@ impl Rock {
                 // Blunt: it keeps a pixel or two of width to the very end.
                 let half = (w / 2.0) * (1.0 - v.powf(1.7)) + 0.6;
                 let centre = centre0 + 1.6 * wobble.get([k as f64 * 3.7, y as f64 / 6.0]);
-                let (left, right) = ((centre - half).round() as i64, (centre + half).round() as i64 - 1);
+                let (left, right) = (
+                    (centre - half).round() as i64,
+                    (centre + half).round() as i64 - 1,
+                );
                 for x in left.max(0)..=right.min(width as i64 - 1) {
-                    let u = if right > left { (x - left) as f64 / (right - left) as f64 } else { 0.5 };
-                    let b = tone + 0.2 * (1.0 - 2.0 * u) - 0.3 * (y as f64 / len as f64) + 0.06 * grain.get([x as f64 / 1.5, y as f64 / 2.5]);
+                    let u = if right > left {
+                        (x - left) as f64 / (right - left) as f64
+                    } else {
+                        0.5
+                    };
+                    let b = tone + 0.2 * (1.0 - 2.0 * u) - 0.3 * (y as f64 / len as f64)
+                        + 0.06 * grain.get([x as f64 / 1.5, y as f64 / 2.5]);
                     let last = y + 1 == len;
                     let edge = (x == right && right > left) || last;
-                    pic.put(x as u32, y, if edge { darkest } else { shade(&self.ramp, b, x as u32, y) });
+                    pic.put(
+                        x as u32,
+                        y,
+                        if edge {
+                            darkest
+                        } else {
+                            shade(&self.ramp, b, x as u32, y)
+                        },
+                    );
                 }
             }
         }
@@ -146,7 +193,11 @@ impl Rock {
         let width = pic.width;
         let count = (self.windows_per_100px * width as f64 / 100.0).floor() as u32;
         let frame = self.ramp.first().copied().unwrap_or([0, 0, 0]);
-        let pane = if self.lit { self.pane } else { self.ramp.get(1).copied().unwrap_or(frame) };
+        let pane = if self.lit {
+            self.pane
+        } else {
+            self.ramp.get(1).copied().unwrap_or(frame)
+        };
         for k in 0..count {
             if width < self.taper * 2 + 8 {
                 break;
@@ -184,9 +235,17 @@ mod tests {
         let r = Rock::default();
         let d = r.depths(240, 3);
         assert_eq!(d.len(), 240);
-        assert!(d[0] <= r.end_depth + 1 && d[239] <= r.end_depth + 1, "{} {}", d[0], d[239]);
+        assert!(
+            d[0] <= r.end_depth + 1 && d[239] <= r.end_depth + 1,
+            "{} {}",
+            d[0],
+            d[239]
+        );
         assert!(d.iter().all(|&v| v >= 1 && v <= r.depth_max));
-        assert!(d[40..200].iter().any(|&v| v > r.depth_min), "the middle hangs deeper than the ends");
+        assert!(
+            d[40..200].iter().any(|&v| v > r.depth_min),
+            "the middle hangs deeper than the ends"
+        );
     }
 
     #[test]
@@ -211,7 +270,21 @@ mod tests {
         }
         assert!(opaque > 1500, "there is rock: {opaque}");
         // The ends hang less far than the middle.
-        let lowest = |xs: std::ops::Range<u32>| xs.map(|x| (0..p.height).rev().find(|&y| p.alpha(x, y) > 0).unwrap_or(0)).max().unwrap_or(0);
-        assert!(lowest(0..6) < lowest(60..140), "{} {}", lowest(0..6), lowest(60..140));
+        let lowest = |xs: std::ops::Range<u32>| {
+            xs.map(|x| {
+                (0..p.height)
+                    .rev()
+                    .find(|&y| p.alpha(x, y) > 0)
+                    .unwrap_or(0)
+            })
+            .max()
+            .unwrap_or(0)
+        };
+        assert!(
+            lowest(0..6) < lowest(60..140),
+            "{} {}",
+            lowest(0..6),
+            lowest(60..140)
+        );
     }
 }

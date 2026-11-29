@@ -60,7 +60,14 @@ pub struct Ground {
 impl Default for Ground {
     fn default() -> Ground {
         Ground {
-            ramp: vec![[38, 62, 22], [52, 82, 30], [66, 100, 38], [82, 118, 46], [100, 136, 56], [120, 152, 68]],
+            ramp: vec![
+                [38, 62, 22],
+                [52, 82, 30],
+                [66, 100, 38],
+                [82, 118, 46],
+                [100, 136, 56],
+                [120, 152, 68],
+            ],
             drift: 70.0,
             patch: 17.0,
             drift_strength: 0.22,
@@ -71,10 +78,36 @@ impl Default for Ground {
             clump_density: 0.45,
             clump_strength: 0.3,
             accents: vec![
-                Accent { ramp: vec![[84, 106, 40], [106, 126, 50], [130, 146, 62], [150, 160, 74]], scale: 55.0, coverage: 0.16 },
-                Accent { ramp: vec![[34, 58, 24], [44, 72, 30], [56, 86, 36], [68, 100, 42]], scale: 38.0, coverage: 0.14 },
+                Accent {
+                    ramp: vec![
+                        [84, 106, 40],
+                        [106, 126, 50],
+                        [130, 146, 62],
+                        [150, 160, 74],
+                    ],
+                    scale: 55.0,
+                    coverage: 0.16,
+                },
+                Accent {
+                    ramp: vec![[34, 58, 24], [44, 72, 30], [56, 86, 36], [68, 100, 42]],
+                    scale: 38.0,
+                    coverage: 0.14,
+                },
             ],
-            specks: vec![Speck { colour: [236, 236, 220], per_1000px: 0.7 }, Speck { colour: [240, 210, 70], per_1000px: 0.6 }, Speck { colour: [170, 120, 200], per_1000px: 0.4 }],
+            specks: vec![
+                Speck {
+                    colour: [236, 236, 220],
+                    per_1000px: 0.7,
+                },
+                Speck {
+                    colour: [240, 210, 70],
+                    per_1000px: 0.6,
+                },
+                Speck {
+                    colour: [170, 120, 200],
+                    per_1000px: 0.4,
+                },
+            ],
             crack_spacing: 0.0,
             crack_colour: [20, 20, 20],
         }
@@ -82,7 +115,8 @@ impl Default for Ground {
 }
 
 fn hash(a: u32, b: u32, c: u32) -> u32 {
-    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ c.wrapping_mul(0xC2B2_AE35);
+    let mut h =
+        a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ c.wrapping_mul(0xC2B2_AE35);
     h ^= h >> 15;
     h = h.wrapping_mul(0x2C1B_3C6D);
     h ^ (h >> 12)
@@ -98,7 +132,10 @@ impl Ground {
         if self.clump_spacing <= 1.0 || self.clump_density <= 0.0 {
             return 0.0;
         }
-        let (gx, gy) = ((x / self.clump_spacing).floor() as i64, (y / self.clump_spacing).floor() as i64);
+        let (gx, gy) = (
+            (x / self.clump_spacing).floor() as i64,
+            (y / self.clump_spacing).floor() as i64,
+        );
         let mut sum = 0.0;
         for cy in gy - 1..=gy + 1 {
             for cx in gx - 1..=gx + 1 {
@@ -147,13 +184,21 @@ impl Ground {
 
     /// The ground of an island `width` by `height` pixels; `covered` says
     /// which pixels are ground at all. Pixels elsewhere stay clear.
-    pub fn surface(&self, width: u32, height: u32, seed: u32, covered: impl Fn(u32, u32) -> bool) -> Picture {
+    pub fn surface(
+        &self,
+        width: u32,
+        height: u32,
+        seed: u32,
+        covered: impl Fn(u32, u32) -> bool,
+    ) -> Picture {
         let mut pic = Picture::new(width, height);
         if self.ramp.is_empty() {
             return pic;
         }
         let (big, mid) = (Perlin::new(seed), Perlin::new(seed.wrapping_add(53)));
-        let fields: Vec<Perlin> = (0..self.accents.len()).map(|k| Perlin::new(seed.wrapping_add(1000 + 97 * k as u32))).collect();
+        let fields: Vec<Perlin> = (0..self.accents.len())
+            .map(|k| Perlin::new(seed.wrapping_add(1000 + 97 * k as u32)))
+            .collect();
         for y in 0..height {
             for x in 0..width {
                 if !covered(x, y) {
@@ -164,17 +209,24 @@ impl Ground {
                     pic.put(x, y, self.crack_colour);
                     continue;
                 }
-                let speck = self.specks.iter().enumerate().find(|(k, s)| unit(hash(seed ^ (0x5EC + *k as u32), x, y)) < s.per_1000px / 1000.0);
+                let speck = self.specks.iter().enumerate().find(|(k, s)| {
+                    unit(hash(seed ^ (0x5EC + *k as u32), x, y)) < s.per_1000px / 1000.0
+                });
                 if let Some((_, s)) = speck {
                     pic.put(x, y, s.colour);
                     continue;
                 }
-                let drift = big.get([xf / self.drift, yf / self.drift]) + 0.5 * big.get([xf / (self.drift * 0.5), yf / (self.drift * 0.5) + 9.0]);
+                let drift = big.get([xf / self.drift, yf / self.drift])
+                    + 0.5 * big.get([xf / (self.drift * 0.5), yf / (self.drift * 0.5) + 9.0]);
                 let patch = mid.get([xf / self.patch, yf / self.patch]);
                 // The grain is a hash, not a lattice: ordered dithering
                 // shows as a weave on flat ground, and grass has none.
                 let grain = unit(hash(seed, x, y)) - 0.5;
-                let b = 0.5 + self.drift_strength * drift / 1.5 + self.patch_strength * patch + self.grain * grain + self.clumps(seed, xf, yf);
+                let b = 0.5
+                    + self.drift_strength * drift / 1.5
+                    + self.patch_strength * patch
+                    + self.grain * grain
+                    + self.clumps(seed, xf, yf);
                 // The last accent whose field rises here gives the material;
                 // the grain frays its border so it is no contour line.
                 let mut ramp = &self.ramp;
@@ -182,7 +234,13 @@ impl Ground {
                     if a.ramp.is_empty() {
                         continue;
                     }
-                    let v = 0.5 + 0.5 * (field.get([xf / a.scale, yf / a.scale]) + 0.4 * field.get([xf / (a.scale * 0.4), yf / (a.scale * 0.4) + 3.0])) / 1.4;
+                    let v = 0.5
+                        + 0.5
+                            * (field.get([xf / a.scale, yf / a.scale])
+                                + 0.4
+                                    * field
+                                        .get([xf / (a.scale * 0.4), yf / (a.scale * 0.4) + 3.0]))
+                            / 1.4;
                     // Perlin's values crowd the middle: this maps a share of area to a level.
                     let level = 0.5 + (0.5 - a.coverage.clamp(0.0, 1.0)) * 0.62;
                     // Across the border the two materials mix pixel by
@@ -215,14 +273,21 @@ mod tests {
                 if x >= 16 && y < 33 {
                     assert_eq!(p.rgba[i + 3], 255);
                     let px = [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]];
-                    let known = g.ramp.contains(&px) || g.accents.iter().any(|a| a.ramp.contains(&px)) || g.specks.iter().any(|s| s.colour == px) || px == g.crack_colour;
+                    let known = g.ramp.contains(&px)
+                        || g.accents.iter().any(|a| a.ramp.contains(&px))
+                        || g.specks.iter().any(|s| s.colour == px)
+                        || px == g.crack_colour;
                     assert!(known, "{px:?}");
                 } else {
                     assert_eq!(p.rgba[i + 3], 0);
                 }
             }
         }
-        assert_eq!(p, g.surface(64, 44, 5, |x, y| x >= 16 && y < 33), "the same seed, the same ground");
+        assert_eq!(
+            p,
+            g.surface(64, 44, 5, |x, y| x >= 16 && y < 33),
+            "the same seed, the same ground"
+        );
     }
 
     #[test]
@@ -240,8 +305,17 @@ mod tests {
             }
             sum as f64 / 400.0
         };
-        let blocks: Vec<f64> = (0..5).flat_map(|by| (0..7).map(move |bx| (bx * 44, by * 40))).map(|(x, y)| level(x, y)).collect();
-        let (lo, hi) = (blocks.iter().cloned().fold(f64::MAX, f64::min), blocks.iter().cloned().fold(f64::MIN, f64::max));
-        assert!(hi - lo > 8.0, "drifts of lighter and darker ground: {lo:.1}..{hi:.1}");
+        let blocks: Vec<f64> = (0..5)
+            .flat_map(|by| (0..7).map(move |bx| (bx * 44, by * 40)))
+            .map(|(x, y)| level(x, y))
+            .collect();
+        let (lo, hi) = (
+            blocks.iter().cloned().fold(f64::MAX, f64::min),
+            blocks.iter().cloned().fold(f64::MIN, f64::max),
+        );
+        assert!(
+            hi - lo > 8.0,
+            "drifts of lighter and darker ground: {lo:.1}..{hi:.1}"
+        );
     }
 }

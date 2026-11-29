@@ -66,15 +66,30 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
         Command::Stats { shp } => stats(&shp),
-        Command::Sheet { shp, container, out, col, scale, max } => sheet(&shp, container, &out, col.as_deref(), scale, max),
-        Command::Export { netstorm_dir, out_dir, stems } => export(&netstorm_dir, &out_dir, &stems),
+        Command::Sheet {
+            shp,
+            container,
+            out,
+            col,
+            scale,
+            max,
+        } => sheet(&shp, container, &out, col.as_deref(), scale, max),
+        Command::Export {
+            netstorm_dir,
+            out_dir,
+            stems,
+        } => export(&netstorm_dir, &out_dir, &stems),
     }
 }
 
 fn stats(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let shp = ShapeFile::load(path)?;
     let (mut ok, mut empty, mut nofit, mut bad) = (0usize, 0usize, 0usize, 0usize);
-    println!("{} containers, {} unique records", shp.container_count(), shp.records().len());
+    println!(
+        "{} containers, {} unique records",
+        shp.container_count(),
+        shp.records().len()
+    );
     for ci in 0..shp.container_count() {
         let mut errors = Vec::new();
         let mut sizes = Vec::new();
@@ -97,8 +112,14 @@ fn stats(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
-        let canvas = shp.container(ci).first().and_then(|&o| shp.decode(o).ok()).map(|f| f.header.canvas_size());
-        let (mw, mh) = sizes.iter().fold((0, 0), |(w, h), &(fw, fh)| (w.max(fw), h.max(fh)));
+        let canvas = shp
+            .container(ci)
+            .first()
+            .and_then(|&o| shp.decode(o).ok())
+            .map(|f| f.header.canvas_size());
+        let (mw, mh) = sizes
+            .iter()
+            .fold((0, 0), |(w, h), &(fw, fh)| (w.max(fw), h.max(fh)));
         println!(
             "c{ci:<3} entries={:<4} canvas={:?} max_block={mw}x{mh} errors={}",
             shp.container(ci).len(),
@@ -113,7 +134,14 @@ fn stats(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn sheet(path: &std::path::Path, ci: usize, out: &std::path::Path, col: Option<&std::path::Path>, scale: usize, max: usize) -> Result<(), Box<dyn std::error::Error>> {
+fn sheet(
+    path: &std::path::Path,
+    ci: usize,
+    out: &std::path::Path,
+    col: Option<&std::path::Path>,
+    scale: usize,
+    max: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
     if scale == 0 || scale > 8 {
         return Err("scale must be 1..8".into());
     }
@@ -151,7 +179,9 @@ fn sheet(path: &std::path::Path, ci: usize, out: &std::path::Path, col: Option<&
         (w, h)
     };
     let (mut w, mut h) = layout(cols);
-    while cols > 1 && (w * scale > MAX_DIM || h * scale > MAX_DIM || w * h * scale * scale > MAX_PIXELS) {
+    while cols > 1
+        && (w * scale > MAX_DIM || h * scale > MAX_DIM || w * h * scale * scale > MAX_PIXELS)
+    {
         cols = cols.div_ceil(2);
         (w, h) = layout(cols);
     }
@@ -183,7 +213,11 @@ fn sheet(path: &std::path::Path, ci: usize, out: &std::path::Path, col: Option<&
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(&rgba)?;
-    println!("wrote {}: {} frames, {sw}x{sh}", out.display(), frames.len());
+    println!(
+        "wrote {}: {} frames, {sw}x{sh}",
+        out.display(),
+        frames.len()
+    );
     Ok(())
 }
 
@@ -218,11 +252,22 @@ fn draw(rgba: &mut [u8], sw: usize, fr: &Frame, pal: &Palette, x0: usize, y0: us
 
 /// Write each type's sprites as a picture plus a frame index, in the form a
 /// mod uses to replace them.
-fn export(dir: &std::path::Path, out: &std::path::Path, only: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+fn export(
+    dir: &std::path::Path,
+    out: &std::path::Path,
+    only: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
     let install = Installation::load(dir)?;
     std::fs::create_dir_all(out)?;
-    let palette = install.palette("gifcloud").ok_or("no GIFCLOUD.COL in d/")?.clone();
-    let stems: Vec<String> = if !only.is_empty() { only.iter().map(|s| s.to_ascii_lowercase()).collect() } else { install.records.keys().cloned().collect() };
+    let palette = install
+        .palette("gifcloud")
+        .ok_or("no GIFCLOUD.COL in d/")?
+        .clone();
+    let stems: Vec<String> = if !only.is_empty() {
+        only.iter().map(|s| s.to_ascii_lowercase()).collect()
+    } else {
+        install.records.keys().cloned().collect()
+    };
     for stem in &stems {
         match export_one(&install, &palette, stem, out) {
             Ok((frames, w, h)) => println!("{stem}: {frames} frames, {w}x{h}"),
@@ -232,17 +277,37 @@ fn export(dir: &std::path::Path, out: &std::path::Path, only: &[String]) -> Resu
     Ok(())
 }
 
-fn export_one(install: &Installation, palette: &Palette, stem: &str, out: &std::path::Path) -> Result<(usize, u32, u32), Box<dyn std::error::Error>> {
+fn export_one(
+    install: &Installation,
+    palette: &Palette,
+    stem: &str,
+    out: &std::path::Path,
+) -> Result<(usize, u32, u32), Box<dyn std::error::Error>> {
     const PAD: u32 = 1;
     const SHELF: u32 = 2048;
     let records = install.shape_records(stem).ok_or("no sprites")?;
-    let labels: Vec<String> = install.type_def(stem).map(|d| d.frames.iter().map(|f| f.animation.clone()).collect()).unwrap_or_default();
-    let flags: Vec<Vec<String>> = install.type_def(stem).map(|d| d.frames.iter().map(|f| f.flags.clone()).collect()).unwrap_or_default();
-    let decode = |offsets: &[usize]| -> Vec<Option<Frame>> { offsets.iter().map(|&o| install.shapes.decode(o).ok().filter(|f| !f.is_empty())).collect() };
+    let labels: Vec<String> = install
+        .type_def(stem)
+        .map(|d| d.frames.iter().map(|f| f.animation.clone()).collect())
+        .unwrap_or_default();
+    let flags: Vec<Vec<String>> = install
+        .type_def(stem)
+        .map(|d| d.frames.iter().map(|f| f.flags.clone()).collect())
+        .unwrap_or_default();
+    let decode = |offsets: &[usize]| -> Vec<Option<Frame>> {
+        offsets
+            .iter()
+            .map(|&o| install.shapes.decode(o).ok().filter(|f| !f.is_empty()))
+            .collect()
+    };
     let images = decode(&records.images);
     let shadows = decode(&records.shadows);
     // Shelf-pack image blocks, then shadow blocks, on one sheet.
-    let blocks: Vec<Option<(u32, u32)>> = images.iter().chain(&shadows).map(|f| f.as_ref().map(|f| (f.width as u32, f.height as u32))).collect();
+    let blocks: Vec<Option<(u32, u32)>> = images
+        .iter()
+        .chain(&shadows)
+        .map(|f| f.as_ref().map(|f| (f.width as u32, f.height as u32)))
+        .collect();
     let mut rects = Vec::with_capacity(blocks.len());
     let (mut x, mut y, mut shelf_h, mut width) = (0u32, 0u32, 0u32, 0u32);
     for b in &blocks {
@@ -265,14 +330,29 @@ fn export_one(install: &Installation, palette: &Palette, stem: &str, out: &std::
         return Err("no decodable frames".into());
     }
     let mut rgba = vec![0u8; (width * height * 4) as usize];
-    let hotspot = |f: &Frame| [f.header.hot_x as i32 - f.block_x, f.header.hot_y as i32 - f.block_y];
+    let hotspot = |f: &Frame| {
+        [
+            f.header.hot_x as i32 - f.block_x,
+            f.header.hot_y as i32 - f.block_y,
+        ]
+    };
     let mut frames = Vec::with_capacity(images.len());
     for (i, img) in images.iter().enumerate() {
         let rect = rects[i];
-        let mut frame = SheetFrame { animation: labels.get(i).cloned().unwrap_or_else(|| "A".into()), rect, hotspot: [0, 0], flags: flags.get(i).cloned().unwrap_or_default(), shadow: None, shadow_hotspot: None };
+        let mut frame = SheetFrame {
+            animation: labels.get(i).cloned().unwrap_or_else(|| "A".into()),
+            rect,
+            hotspot: [0, 0],
+            flags: flags.get(i).cloned().unwrap_or_default(),
+            shadow: None,
+            shadow_hotspot: None,
+        };
         if let Some(f) = img {
             frame.hotspot = hotspot(f);
-            blit(&mut rgba, width, f, rect, |idx| { let [r, g, b] = palette.rgb(idx); [r, g, b, 255] });
+            blit(&mut rgba, width, f, rect, |idx| {
+                let [r, g, b] = palette.rgb(idx);
+                [r, g, b, 255]
+            });
         }
         if let Some(Some(sh)) = shadows.get(i) {
             let rect = rects[images.len() + i];
@@ -288,7 +368,10 @@ fn export_one(install: &Installation, palette: &Palette, stem: &str, out: &std::
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(&rgba)?;
-    let sheet = Sheet { image: png_name, frames };
+    let sheet = Sheet {
+        image: png_name,
+        frames,
+    };
     std::fs::write(out.join(format!("{stem}.toml")), sheet.to_toml())?;
     Ok((sheet.frames.len(), width, height))
 }

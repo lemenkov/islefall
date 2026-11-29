@@ -55,7 +55,8 @@ impl Installation {
             }
             let file = e.basename().to_string();
             let stem = file[..file.len() - 5].to_ascii_lowercase();
-            let def = typefile::parse(&archive.read_text(i)).map_err(|error| InstallError::Type { file, error })?;
+            let def = typefile::parse(&archive.read_text(i))
+                .map_err(|error| InstallError::Type { file, error })?;
             types.insert(stem, def);
         }
         let records = shapes::index(&shapes, &types).map_err(InstallError::Index)?;
@@ -64,13 +65,26 @@ impl Installation {
         if let Ok(dir) = std::fs::read_dir(&d) {
             for entry in dir.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if let Some(stem) = name.strip_suffix(".COL").or_else(|| name.strip_suffix(".col")) {
-                    let pal = Palette::load(entry.path()).map_err(|error| InstallError::Col { file: name.clone(), error })?;
+                if let Some(stem) = name
+                    .strip_suffix(".COL")
+                    .or_else(|| name.strip_suffix(".col"))
+                {
+                    let pal = Palette::load(entry.path()).map_err(|error| InstallError::Col {
+                        file: name.clone(),
+                        error,
+                    })?;
                     palettes.insert(stem.to_ascii_lowercase(), pal);
                 }
             }
         }
-        Ok(Installation { root, shapes, archive, types, records, palettes })
+        Ok(Installation {
+            root,
+            shapes,
+            archive,
+            types,
+            records,
+            palettes,
+        })
     }
 
     /// Type stems in container order.
@@ -107,6 +121,9 @@ mod tests {
         assert!(inst.palette("SUNCANNON").is_some());
         let walker = inst.type_def("sunwalker").unwrap();
         assert_eq!(walker.get_str("description"), Some("Golem"));
-        assert_eq!(inst.shape_records("sunwalker").unwrap().images.len(), walker.frames.len());
+        assert_eq!(
+            inst.shape_records("sunwalker").unwrap().images.len(),
+            walker.frames.len()
+        );
     }
 }

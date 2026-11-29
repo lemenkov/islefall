@@ -21,25 +21,125 @@ use thiserror::Error;
 
 /// Type file stems in container order, for the 8.2 data (119 containers).
 pub const SHAPE_ORDER: [&str; 119] = [
-    "dude", "sunarcher", "sunaviary", "sunflyer", "banner", "windbattery", "rainbattery",
-    "thunderbattery", "sunblocker", "thunderblocker", "blankmissile", "bolt", "bridge", "sundisc",
-    "emptygeyser", "sunfactory", "windfactory", "rainfactory", "thunderfactory", "residence",
-    "fencemark", "flag", "fortgump", "icon", "island", "islandstalag", "playerbanner", "isle",
-    "islebig", "geyserbrightener", "treetwo", "treethree", "fringe", "mana", "range", "manabolt",
-    "flare", "puzzlepiece", "playerisland", "battleisland", "particleplaceholder", "sunballoon",
-    "buried", "bombexplodesmall", "bombexplodemedium", "bombexplodelarge", "bombheal",
-    "bombinvisible", "bombparalyze", "bombhardener", "bombtreason", "edgefarm", "geyser",
-    "windvortex", "rainvortex", "thundervortex", "outpost", "mcloud", "suncannon", "raincannon",
-    "raincannonmissile", "thundercannon", "thundercannonmissile", "sunwalker", "teleporteffect",
-    "bulf", "sunfence", "windwalker", "windflyer", "windaviary", "windarcher", "windballoon",
-    "windblocker", "rainaviary", "rainflyer", "rainfence", "rainballoon", "rainblocker",
-    "thunderarcher", "thunderfence", "growingrainblocker", "platform", "player", "mog", "nugget",
-    "bridgeconnector", "rainwalker", "noisland", "priest", "windwhirl", "thunderaviary", "ruin",
-    "monument", "sunbattery", "lightning", "anim", "challengeisland", "fakethreebythreesurface",
-    "sunflyerbomb", "altar", "dais", "rune", "forcefield", "bombspecialone", "daisextraframes",
-    "fenceshield", "bombtwister", "bombiitwister", "bombiiitwister", "gravitationeffect",
-    "bombgraviton", "healeffect", "meteoreffect", "bombmeteor", "bombimano", "bombiimano",
-    "bombiiimano", "bomblightingzap", "bomblightingwave",
+    "dude",
+    "sunarcher",
+    "sunaviary",
+    "sunflyer",
+    "banner",
+    "windbattery",
+    "rainbattery",
+    "thunderbattery",
+    "sunblocker",
+    "thunderblocker",
+    "blankmissile",
+    "bolt",
+    "bridge",
+    "sundisc",
+    "emptygeyser",
+    "sunfactory",
+    "windfactory",
+    "rainfactory",
+    "thunderfactory",
+    "residence",
+    "fencemark",
+    "flag",
+    "fortgump",
+    "icon",
+    "island",
+    "islandstalag",
+    "playerbanner",
+    "isle",
+    "islebig",
+    "geyserbrightener",
+    "treetwo",
+    "treethree",
+    "fringe",
+    "mana",
+    "range",
+    "manabolt",
+    "flare",
+    "puzzlepiece",
+    "playerisland",
+    "battleisland",
+    "particleplaceholder",
+    "sunballoon",
+    "buried",
+    "bombexplodesmall",
+    "bombexplodemedium",
+    "bombexplodelarge",
+    "bombheal",
+    "bombinvisible",
+    "bombparalyze",
+    "bombhardener",
+    "bombtreason",
+    "edgefarm",
+    "geyser",
+    "windvortex",
+    "rainvortex",
+    "thundervortex",
+    "outpost",
+    "mcloud",
+    "suncannon",
+    "raincannon",
+    "raincannonmissile",
+    "thundercannon",
+    "thundercannonmissile",
+    "sunwalker",
+    "teleporteffect",
+    "bulf",
+    "sunfence",
+    "windwalker",
+    "windflyer",
+    "windaviary",
+    "windarcher",
+    "windballoon",
+    "windblocker",
+    "rainaviary",
+    "rainflyer",
+    "rainfence",
+    "rainballoon",
+    "rainblocker",
+    "thunderarcher",
+    "thunderfence",
+    "growingrainblocker",
+    "platform",
+    "player",
+    "mog",
+    "nugget",
+    "bridgeconnector",
+    "rainwalker",
+    "noisland",
+    "priest",
+    "windwhirl",
+    "thunderaviary",
+    "ruin",
+    "monument",
+    "sunbattery",
+    "lightning",
+    "anim",
+    "challengeisland",
+    "fakethreebythreesurface",
+    "sunflyerbomb",
+    "altar",
+    "dais",
+    "rune",
+    "forcefield",
+    "bombspecialone",
+    "daisextraframes",
+    "fenceshield",
+    "bombtwister",
+    "bombiitwister",
+    "bombiiitwister",
+    "gravitationeffect",
+    "bombgraviton",
+    "healeffect",
+    "meteoreffect",
+    "bombmeteor",
+    "bombimano",
+    "bombiimano",
+    "bombiiimano",
+    "bomblightingzap",
+    "bomblightingwave",
 ];
 
 /// Whether a type's container carries a shadow block.
@@ -54,7 +154,9 @@ pub fn expected_entries(def: &TypeDef) -> usize {
 
 /// Container index for a type, by file stem (case-insensitive).
 pub fn container_of(stem: &str) -> Option<usize> {
-    SHAPE_ORDER.iter().position(|s| s.eq_ignore_ascii_case(stem))
+    SHAPE_ORDER
+        .iter()
+        .position(|s| s.eq_ignore_ascii_case(stem))
 }
 
 /// A type's frames resolved to sprite cache records.
@@ -74,7 +176,12 @@ pub enum ShapeIndexError {
     ContainerCount { expected: usize, found: usize },
     /// A container's entry count does not match its type's frames.
     #[error("container {container} ({stem}) has {found} entries, type has {expected} frames")]
-    EntryCount { stem: &'static str, container: usize, expected: usize, found: usize },
+    EntryCount {
+        stem: &'static str,
+        container: usize,
+        expected: usize,
+        found: usize,
+    },
     /// A type from [`SHAPE_ORDER`] was not provided.
     #[error("no type definition for {0}")]
     MissingType(&'static str),
@@ -85,9 +192,15 @@ pub enum ShapeIndexError {
 /// `types` maps lowercase file stems to parsed definitions. Every container
 /// is checked against its type's frame count, so a mismatched data set fails
 /// loudly instead of showing the wrong sprites.
-pub fn index(shp: &ShapeFile, types: &BTreeMap<String, TypeDef>) -> Result<BTreeMap<String, ShapeRecords>, ShapeIndexError> {
+pub fn index(
+    shp: &ShapeFile,
+    types: &BTreeMap<String, TypeDef>,
+) -> Result<BTreeMap<String, ShapeRecords>, ShapeIndexError> {
     if shp.container_count() != SHAPE_ORDER.len() {
-        return Err(ShapeIndexError::ContainerCount { expected: SHAPE_ORDER.len(), found: shp.container_count() });
+        return Err(ShapeIndexError::ContainerCount {
+            expected: SHAPE_ORDER.len(),
+            found: shp.container_count(),
+        });
     }
     let mut out = BTreeMap::new();
     for (container, stem) in SHAPE_ORDER.iter().enumerate() {
@@ -95,7 +208,12 @@ pub fn index(shp: &ShapeFile, types: &BTreeMap<String, TypeDef>) -> Result<BTree
         let entries = shp.container(container);
         let expected = expected_entries(def);
         if entries.len() != expected {
-            return Err(ShapeIndexError::EntryCount { stem, container, expected, found: entries.len() });
+            return Err(ShapeIndexError::EntryCount {
+                stem,
+                container,
+                expected,
+                found: entries.len(),
+            });
         }
         let n = def.frames.len();
         out.insert(
@@ -103,7 +221,11 @@ pub fn index(shp: &ShapeFile, types: &BTreeMap<String, TypeDef>) -> Result<BTree
             ShapeRecords {
                 container,
                 images: entries[..n].to_vec(),
-                shadows: if has_shadow_block(def) { entries[n..].to_vec() } else { Vec::new() },
+                shadows: if has_shadow_block(def) {
+                    entries[n..].to_vec()
+                } else {
+                    Vec::new()
+                },
             },
         );
     }

@@ -55,7 +55,8 @@ pub fn payload_len(code: u8) -> usize {
         0x7b..=0x7d => 4,
         0x55..=0x58 => 3,
         0x6e => 3,
-        0x4f | 0x5c | 0x6f | 0x81 | 0x83 | 0x85 | 0x87 | 0x89 | 0x8c | 0x8d | 0x8e | 0x92 | 0x9c => 2,
+        0x4f | 0x5c | 0x6f | 0x81 | 0x83 | 0x85 | 0x87 | 0x89 | 0x8c | 0x8d | 0x8e | 0x92
+        | 0x9c => 2,
         _ => 1,
     }
 }
@@ -83,7 +84,12 @@ impl Item {
             c if CODE_ALTARS.contains(&c) => self.payload.first().copied().and_then(small),
             0x55..=0x58 => self.payload.get(1).copied().and_then(small),
             _ => match self.payload.len() {
-                2 => self.payload.get(1).copied().and_then(small).or_else(|| self.payload.first().copied().and_then(small)),
+                2 => self
+                    .payload
+                    .get(1)
+                    .copied()
+                    .and_then(small)
+                    .or_else(|| self.payload.first().copied().and_then(small)),
                 _ => self.payload.first().copied().and_then(small),
             },
         }
@@ -169,9 +175,14 @@ impl Fort {
         }
         let version = d[2];
         let name_len = u16_at(d, 8).ok_or(FortError::Short)?;
-        let name = String::from_utf8_lossy(d.get(10..10 + name_len).ok_or(FortError::Short)?).into_owned();
+        let name =
+            String::from_utf8_lossy(d.get(10..10 + name_len).ok_or(FortError::Short)?).into_owned();
         let mut p = 10 + name_len;
-        let mut fort = Fort { version, name, ..Fort::default() };
+        let mut fort = Fort {
+            version,
+            name,
+            ..Fort::default()
+        };
         let mut table_seen = false;
         while let Some(len) = u16_at(d, p) {
             if len < 2 || p + len > d.len() {
@@ -192,15 +203,28 @@ impl Fort {
                 for (k, items) in recs.iter().enumerate() {
                     let (bx, by) = (k as i32 % BLOCKS, k as i32 / BLOCKS);
                     for (cell, code, payload) in items {
-                        fort.items.push(Item { x: bx * BLOCK + (cell >> 4) as i32, y: by * BLOCK + (cell & 15) as i32, code: *code, payload: payload.clone() });
+                        fort.items.push(Item {
+                            x: bx * BLOCK + (cell >> 4) as i32,
+                            y: by * BLOCK + (cell & 15) as i32,
+                            code: *code,
+                            payload: payload.clone(),
+                        });
                     }
                 }
             } else if table_seen {
-                let mut f = Fortress { items: Vec::new(), blocks: recs.len() };
+                let mut f = Fortress {
+                    items: Vec::new(),
+                    blocks: recs.len(),
+                };
                 for (k, items) in recs.iter().enumerate() {
                     let (bx, by) = (k as i32 % CANVAS_BLOCKS_W, k as i32 / CANVAS_BLOCKS_W);
                     for (cell, code, payload) in items {
-                        f.items.push(Item { x: bx * BLOCK + (cell >> 4) as i32, y: by * BLOCK + (cell & 15) as i32, code: *code, payload: payload.clone() });
+                        f.items.push(Item {
+                            x: bx * BLOCK + (cell >> 4) as i32,
+                            y: by * BLOCK + (cell & 15) as i32,
+                            code: *code,
+                            payload: payload.clone(),
+                        });
                     }
                 }
                 fort.fortresses.push(f);
@@ -214,7 +238,10 @@ impl Fort {
 
     /// Ground cells of the world table with their theme byte.
     pub fn ground(&self) -> impl Iterator<Item = (i32, i32, u8)> + '_ {
-        self.items.iter().filter(|i| i.code == CODE_GROUND).map(|i| (i.x, i.y, i.payload.first().copied().unwrap_or(0)))
+        self.items
+            .iter()
+            .filter(|i| i.code == CODE_GROUND)
+            .map(|i| (i.x, i.y, i.payload.first().copied().unwrap_or(0)))
     }
 
     /// Bounds of everything in the world table: (min x, min y, max x, max y).
@@ -231,7 +258,12 @@ impl Fort {
 }
 
 /// Build a fort file from parts, for tests and for writing our own.
-pub fn encode(version: u8, name: &str, table: &[Vec<(u8, u8, Vec<u8>)>], fortresses: &[Vec<Vec<(u8, u8, Vec<u8>)>>]) -> Vec<u8> {
+pub fn encode(
+    version: u8,
+    name: &str,
+    table: &[Vec<(u8, u8, Vec<u8>)>],
+    fortresses: &[Vec<Vec<(u8, u8, Vec<u8>)>>],
+) -> Vec<u8> {
     fn chunk(out: &mut Vec<u8>, payload: &[u8]) {
         let len = payload.len() + 2;
         out.extend_from_slice(&(len as u16).to_le_bytes());
@@ -281,28 +313,51 @@ mod tests {
             }
         }
         table[17].push((0x22, CODE_GEYSER, vec![0]));
-        let fortress = vec![vec![(0x7d, 0x7b, vec![1, 1, 0x85, 0])], vec![(0x41, CODE_TEMPLE, vec![0x81, 1, 0]), (0x40, CODE_PRIEST, vec![1])]];
+        let fortress = vec![
+            vec![(0x7d, 0x7b, vec![1, 1, 0x85, 0])],
+            vec![
+                (0x41, CODE_TEMPLE, vec![0x81, 1, 0]),
+                (0x40, CODE_PRIEST, vec![1]),
+            ],
+        ];
         let bytes = encode(14, "Player", &table, &[fortress]);
         let f = Fort::parse(&bytes).unwrap();
         assert_eq!((f.version, f.name.as_str()), (14, "Player"));
         assert_eq!(f.ground().count(), 9);
-        assert!(f.ground().all(|(x, y, _)| (16..19).contains(&x) && (16..19).contains(&y)));
+        assert!(
+            f.ground()
+                .all(|(x, y, _)| (16..19).contains(&x) && (16..19).contains(&y))
+        );
         let geyser = f.items.iter().find(|i| i.code == CODE_GEYSER).unwrap();
         assert_eq!((geyser.x, geyser.y), (18, 18));
         assert_eq!(f.fortresses.len(), 1);
         let fo = &f.fortresses[0];
         assert_eq!(fo.blocks, 2);
         assert_eq!(fo.canvas_size(), (32, 16));
-        let altar = fo.items.iter().find(|i| CODE_ALTARS.contains(&i.code)).unwrap();
+        let altar = fo
+            .items
+            .iter()
+            .find(|i| CODE_ALTARS.contains(&i.code))
+            .unwrap();
         assert_eq!(((altar.x, altar.y), altar.owner()), ((7, 13), Some(1)));
         let temple = fo.items.iter().find(|i| i.code == CODE_TEMPLE).unwrap();
-        assert_eq!(((temple.x, temple.y), temple.owner(), temple.is_local_temple()), ((16 + 4, 1), Some(1), true));
+        assert_eq!(
+            (
+                (temple.x, temple.y),
+                temple.owner(),
+                temple.is_local_temple()
+            ),
+            ((16 + 4, 1), Some(1), true)
+        );
         assert_eq!(f.skipped_chunks, 0);
     }
 
     #[test]
     fn rejects_other_files() {
         assert!(matches!(Fort::parse(b"hello"), Err(FortError::Short)));
-        assert!(matches!(Fort::parse(b"typename x\n{\n}\n"), Err(FortError::Magic)));
+        assert!(matches!(
+            Fort::parse(b"typename x\n{\n}\n"),
+            Err(FortError::Magic)
+        ));
     }
 }

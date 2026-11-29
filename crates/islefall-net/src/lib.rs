@@ -38,42 +38,75 @@ pub struct PlayerInfo {
 pub enum ClientMsg {
     /// First message: who this is and what data it runs, so the server can
     /// refuse a client whose rules, scripts or map differ from the others'.
-    Hello { protocol: u32, name: String, map: String, data_hash: u64 },
+    Hello {
+        protocol: u32,
+        name: String,
+        map: String,
+        data_hash: u64,
+    },
     Ready(bool),
     /// A command for the next turn.
     Command(Command),
     /// The client's world hash after applying `turn`, for desync checks.
-    Hash { turn: u64, hash: u64 },
+    Hash {
+        turn: u64,
+        hash: u64,
+    },
     Ping(u64),
     /// The world (and the opponents' state) as it stands before `turn`,
     /// sent when the server asks for one on behalf of a rejoining player.
-    Snapshot { turn: u64, world: Vec<u8>, ais: Vec<u8> },
+    Snapshot {
+        turn: u64,
+        world: Vec<u8>,
+        ais: Vec<u8>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ServerMsg {
-    Welcome { player: u8, turn_ticks: u32, hash_every_turns: u32 },
+    Welcome {
+        player: u8,
+        turn_ticks: u32,
+        hash_every_turns: u32,
+    },
     Reject(String),
-    Lobby { players: Vec<PlayerInfo> },
-    Start { map: String },
+    Lobby {
+        players: Vec<PlayerInfo>,
+    },
+    Start {
+        map: String,
+    },
     /// Every command given for this turn, in the server's order.
-    Turn { turn: u64, commands: Vec<(u8, Command)> },
+    Turn {
+        turn: u64,
+        commands: Vec<(u8, Command)>,
+    },
     /// Clients disagreed about `turn`: each player's hash.
-    Desync { turn: u64, hashes: Vec<(u8, u64)> },
+    Desync {
+        turn: u64,
+        hashes: Vec<(u8, u64)>,
+    },
     Left(u8),
     Pong(u64),
     /// To a player who rejoined a running game: it is on, hold every turn
     /// until the snapshot comes.
-    Resume { map: String },
+    Resume {
+        map: String,
+    },
     /// Send a snapshot for a rejoining player.
     SnapshotRequest,
     /// The world before `turn`; apply the held turns from there on.
-    Snapshot { turn: u64, world: Vec<u8>, ais: Vec<u8> },
+    Snapshot {
+        turn: u64,
+        world: Vec<u8>,
+        ais: Vec<u8>,
+    },
 }
 
 /// Postcard bytes of a message, checked against [`MAX_FRAME`].
 pub fn encode<T: Serialize>(msg: &T) -> io::Result<Bytes> {
-    let body = postcard::to_stdvec(msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let body =
+        postcard::to_stdvec(msg).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if body.len() > MAX_FRAME {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "frame too long"));
     }
@@ -86,7 +119,11 @@ pub fn decode<T: DeserializeOwned>(body: &[u8]) -> io::Result<T> {
 
 /// The wire framing: a little-endian `u32` length, then the message.
 pub fn codec() -> LengthDelimitedCodec {
-    LengthDelimitedCodec::builder().little_endian().length_field_type::<u32>().max_frame_length(MAX_FRAME).new_codec()
+    LengthDelimitedCodec::builder()
+        .little_endian()
+        .length_field_type::<u32>()
+        .max_frame_length(MAX_FRAME)
+        .new_codec()
 }
 
 pub type Reader<R> = FramedRead<R, LengthDelimitedCodec>;
@@ -101,7 +138,10 @@ pub fn writer<W: AsyncWrite>(w: W) -> Writer<W> {
 }
 
 /// Write one message and flush it.
-pub async fn send<W: AsyncWrite + Unpin, T: Serialize>(w: &mut Writer<W>, msg: &T) -> io::Result<()> {
+pub async fn send<W: AsyncWrite + Unpin, T: Serialize>(
+    w: &mut Writer<W>,
+    msg: &T,
+) -> io::Result<()> {
     w.send(encode(msg)?).await
 }
 
@@ -111,7 +151,10 @@ pub async fn recv<R: AsyncRead + Unpin, T: DeserializeOwned>(r: &mut Reader<R>) 
     match r.next().await {
         Some(Ok(body)) => decode(&body),
         Some(Err(e)) => Err(e),
-        None => Err(io::Error::new(io::ErrorKind::UnexpectedEof, "connection closed")),
+        None => Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "connection closed",
+        )),
     }
 }
 
@@ -128,11 +171,22 @@ mod tests {
 
     #[test]
     fn frames_round_trip() {
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let (a, b) = tokio::io::duplex(4096);
             let (mut w, mut r) = (writer(a), reader(b));
-            let msg = ServerMsg::Turn { turn: 7, commands: vec![(1, Command::Move { unit: 2, to: Cell::new(3, 4) })] };
+            let msg = ServerMsg::Turn {
+                turn: 7,
+                commands: vec![(
+                    1,
+                    Command::Move {
+                        unit: 2,
+                        to: Cell::new(3, 4),
+                    },
+                )],
+            };
             send(&mut w, &msg).await.unwrap();
             send(&mut w, &ClientMsg::Ping(9)).await.unwrap();
             let back: ServerMsg = recv(&mut r).await.unwrap();
@@ -140,7 +194,10 @@ mod tests {
             let ping: ClientMsg = recv(&mut r).await.unwrap();
             assert_eq!(ping, ClientMsg::Ping(9));
             drop(w);
-            assert!(recv::<_, ClientMsg>(&mut r).await.is_err(), "a closed stream is an error, not a message");
+            assert!(
+                recv::<_, ClientMsg>(&mut r).await.is_err(),
+                "a closed stream is an error, not a message"
+            );
         });
         // The wire layout: a little-endian u32 length, then the postcard bytes.
         let body = encode(&ClientMsg::Ping(9)).unwrap();
@@ -149,7 +206,9 @@ mod tests {
         framed.extend_from_slice(&body);
         let mut c = codec();
         let mut buf = bytes::BytesMut::from(&framed[..]);
-        let got = tokio_util::codec::Decoder::decode(&mut c, &mut buf).unwrap().unwrap();
+        let got = tokio_util::codec::Decoder::decode(&mut c, &mut buf)
+            .unwrap()
+            .unwrap();
         assert_eq!(&got[..], &body[..]);
         assert_ne!(data_hash(b"a"), data_hash(b"b"));
     }

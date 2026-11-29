@@ -38,14 +38,28 @@ pub fn shatter(
     rng: &mut Pcg32,
 ) -> bool {
     let fr = &data.cfg.fringe;
-    let Some(atlas) = sprite.texture_atlas.as_ref() else { return false };
-    let Some((size, px)) = frame_pixels(images, layouts, &sprite.image, atlas) else { return false };
+    let Some(atlas) = sprite.texture_atlas.as_ref() else {
+        return false;
+    };
+    let Some((size, px)) = frame_pixels(images, layouts, &sprite.image, atlas) else {
+        return false;
+    };
     let (w, h) = (size.x as usize, size.y as usize);
     let pieces = ((fr.shatter_pieces as f32 * heft.max(0.3)).round() as usize).max(2);
     // Seeds of the chunks: scattered points of the picture.
-    let seeds: Vec<(f32, f32)> = (0..pieces).map(|_| (rng.random::<f32>() * w as f32, rng.random::<f32>() * h as f32)).collect();
+    let seeds: Vec<(f32, f32)> = (0..pieces)
+        .map(|_| {
+            (
+                rng.random::<f32>() * w as f32,
+                rng.random::<f32>() * h as f32,
+            )
+        })
+        .collect();
     let a = anchor.as_vec();
-    let top_left = Vec2::new(tf.translation.x - (a.x + 0.5) * w as f32, tf.translation.y + (0.5 - a.y) * h as f32);
+    let top_left = Vec2::new(
+        tf.translation.x - (a.x + 0.5) * w as f32,
+        tf.translation.y + (0.5 - a.y) * h as f32,
+    );
     let centre = top_left + Vec2::new(w as f32 / 2.0, -(h as f32) / 2.0);
     let mut owner = vec![usize::MAX; w * h];
     let mut bounds: Vec<(usize, usize, usize, usize)> = vec![(w, h, 0, 0); pieces];
@@ -55,7 +69,12 @@ pub fn shatter(
                 continue;
             }
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let k = (0..pieces).min_by(|&i, &j| ((seeds[i].0 - fx).powi(2) + (seeds[i].1 - fy).powi(2)).total_cmp(&((seeds[j].0 - fx).powi(2) + (seeds[j].1 - fy).powi(2)))).unwrap_or(0);
+            let k = (0..pieces)
+                .min_by(|&i, &j| {
+                    ((seeds[i].0 - fx).powi(2) + (seeds[i].1 - fy).powi(2))
+                        .total_cmp(&((seeds[j].0 - fx).powi(2) + (seeds[j].1 - fy).powi(2)))
+                })
+                .unwrap_or(0);
             owner[y * w + x] = k;
             let b = &mut bounds[k];
             b.0 = b.0.min(x);
@@ -81,7 +100,11 @@ pub fn shatter(
             }
         }
         let mut image = Image::new(
-            bevy::render::render_resource::Extent3d { width: cw as u32, height: ch as u32, depth_or_array_layers: 1 },
+            bevy::render::render_resource::Extent3d {
+                width: cw as u32,
+                height: ch as u32,
+                depth_or_array_layers: 1,
+            },
             bevy::render::render_resource::TextureDimension::D2,
             rgba,
             bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -91,28 +114,53 @@ pub fn shatter(
         let at = top_left + Vec2::new(x0 as f32 + cw as f32 / 2.0, -(y0 as f32 + ch as f32 / 2.0));
         let away = (at - centre).normalize_or_zero();
         let burst = fr.shatter_burst_px * heft * (0.4 + rng.random::<f32>() * 0.9);
-        let velocity = away * burst + Vec2::new((rng.random::<f32>() - 0.5) * burst * 0.5, fr.shatter_lift_px * heft * rng.random::<f32>());
+        let velocity = away * burst
+            + Vec2::new(
+                (rng.random::<f32>() - 0.5) * burst * 0.5,
+                fr.shatter_lift_px * heft * rng.random::<f32>(),
+            );
         let spin = (rng.random::<f32>() - 0.5) * 2.0 * fr.shatter_spin;
         commands.spawn((
             Sprite::from_image(images.add(image)),
             Anchor::CENTER,
-            Transform::from_translation(at.extend(tf.translation.z.min(Z_TERRAIN - 0.5) - k as f32 * 0.001)),
-            Debris { age: 0.0, velocity, spin },
+            Transform::from_translation(
+                at.extend(tf.translation.z.min(Z_TERRAIN - 0.5) - k as f32 * 0.001),
+            ),
+            Debris {
+                age: 0.0,
+                velocity,
+                spin,
+            },
         ));
         any = true;
     }
     if let Some(art) = art {
         let puffs = (fr.shatter_dust as f32 * heft).round() as u32;
         for _ in 0..puffs {
-            let at = centre + Vec2::new((rng.random::<f32>() - 0.5) * w as f32 * 0.8, (rng.random::<f32>() - 0.5) * h as f32 * 0.6);
-            art.dust(commands, data, at, tf.translation.z + 0.5, rng.random::<f32>() * 0.4);
+            let at = centre
+                + Vec2::new(
+                    (rng.random::<f32>() - 0.5) * w as f32 * 0.8,
+                    (rng.random::<f32>() - 0.5) * h as f32 * 0.6,
+                );
+            art.dust(
+                commands,
+                data,
+                at,
+                tf.translation.z + 0.5,
+                rng.random::<f32>() * 0.4,
+            );
         }
     }
     any
 }
 
 /// Let the debris fall: faster and faster, tumbling, fading towards the end.
-pub fn fall(mut commands: Commands, data: Res<GameData>, time: Res<Time>, mut debris: Query<(Entity, &mut Debris, &mut Transform, &mut Sprite)>) {
+pub fn fall(
+    mut commands: Commands,
+    data: Res<GameData>,
+    time: Res<Time>,
+    mut debris: Query<(Entity, &mut Debris, &mut Transform, &mut Sprite)>,
+) {
     let fr = &data.cfg.fringe;
     let dt = time.delta_secs();
     for (e, mut d, mut tf, mut sprite) in &mut debris {

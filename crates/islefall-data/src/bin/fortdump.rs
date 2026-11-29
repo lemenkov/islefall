@@ -46,13 +46,21 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
     match command {
         Command::Campaign { archive } => {
             let a = Archive::load(&archive)?;
-            for c in islefall_data::campaign::chapters(&a, islefall_data::campaign::Difficulty::Normal) {
+            for c in
+                islefall_data::campaign::chapters(&a, islefall_data::campaign::Difficulty::Normal)
+            {
                 println!("{} ({})", c.title, c.file);
                 for e in &c.missions {
                     let m = islefall_data::mission::Mission::load(&a, &e.mission);
-                    let fort = m.as_ref().and_then(|m| m.fort_name(&e.mission, &a)).unwrap_or_else(|| "?".into());
+                    let fort = m
+                        .as_ref()
+                        .and_then(|m| m.fort_name(&e.mission, &a))
+                        .unwrap_or_else(|| "?".into());
                     let pages = m.as_ref().map(|m| m.pages().len()).unwrap_or(0);
-                    println!("  {:<28} {:<26} on {:<22} {} pages", e.label, e.mission, fort, pages);
+                    println!(
+                        "  {:<28} {:<26} on {:<22} {} pages",
+                        e.label, e.mission, fort, pages
+                    );
                 }
             }
             Ok(())
@@ -62,7 +70,18 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
             for (i, e) in a.entries().iter().enumerate() {
                 if e.extension().eq_ignore_ascii_case("fort") {
                     match Fort::parse(&a.read(i)) {
-                        Ok(f) => println!("{:<22} v{:<3} {:>4} items {:>2} fortresses{}", e.basename(), f.version, f.items.len(), f.fortresses.len(), if f.skipped_chunks > 0 { format!("  ({} chunks skipped)", f.skipped_chunks) } else { String::new() }),
+                        Ok(f) => println!(
+                            "{:<22} v{:<3} {:>4} items {:>2} fortresses{}",
+                            e.basename(),
+                            f.version,
+                            f.items.len(),
+                            f.fortresses.len(),
+                            if f.skipped_chunks > 0 {
+                                format!("  ({} chunks skipped)", f.skipped_chunks)
+                            } else {
+                                String::new()
+                            }
+                        ),
                         Err(err) => println!("{:<22} ERROR {err}", e.basename()),
                     }
                 }
@@ -72,12 +91,24 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         Command::Show { archive, name } => {
             let a = Archive::load(&archive)?;
             let name = name.trim_end_matches(".fort");
-            let i = a.find(&format!("{name}.fort")).ok_or_else(|| format!("{name}.fort not in archive"))?;
+            let i = a
+                .find(&format!("{name}.fort"))
+                .ok_or_else(|| format!("{name}.fort not in archive"))?;
             let f = Fort::parse(&a.read(i))?;
-            println!("{name}: version {} name {:?} {} items {} fortresses", f.version, f.name, f.items.len(), f.fortresses.len());
+            println!(
+                "{name}: version {} name {:?} {} items {} fortresses",
+                f.version,
+                f.name,
+                f.items.len(),
+                f.fortresses.len()
+            );
             if let Some(m) = Mission::for_fort(&a, name) {
                 for (k, v) in &m.header {
-                    if k.contains("tech") || k.contains("money") || k == "title" || k == "moregeysers" {
+                    if k.contains("tech")
+                        || k.contains("money")
+                        || k == "title"
+                        || k == "moregeysers"
+                    {
                         println!("  {k} = {v}");
                     }
                 }
@@ -98,7 +129,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 for y in y0..=y1 {
-                    let row: String = (x0..=x1).map(|x| grid.get(&(x, y)).copied().unwrap_or('.')).collect();
+                    let row: String = (x0..=x1)
+                        .map(|x| grid.get(&(x, y)).copied().unwrap_or('.'))
+                        .collect();
                     println!("{y:4} {row}");
                 }
             }
@@ -108,12 +141,31 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                     *codes.entry(it.code).or_default() += 1;
                 }
             }
-            println!("world table codes: {}", codes.iter().map(|(c, n)| format!("{c:02x}x{n}")).collect::<Vec<_>>().join(" "));
+            println!(
+                "world table codes: {}",
+                codes
+                    .iter()
+                    .map(|(c, n)| format!("{c:02x}x{n}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
             for (k, fo) in f.fortresses.iter().enumerate() {
                 let (w, h) = fo.canvas_size();
                 println!("fortress {k}: canvas {w}x{h} ({} blocks)", fo.blocks);
                 for it in &fo.items {
-                    println!("   ({:2},{:2}) {:02x} {:<10} owner {:?}{}", it.x, it.y, it.code, hex(&it.payload), it.owner(), if it.is_local_temple() { "  (local seat)" } else { "" });
+                    println!(
+                        "   ({:2},{:2}) {:02x} {:<10} owner {:?}{}",
+                        it.x,
+                        it.y,
+                        it.code,
+                        hex(&it.payload),
+                        it.owner(),
+                        if it.is_local_temple() {
+                            "  (local seat)"
+                        } else {
+                            ""
+                        }
+                    );
                 }
             }
             if f.skipped_chunks > 0 {

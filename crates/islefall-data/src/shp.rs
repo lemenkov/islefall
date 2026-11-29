@@ -45,7 +45,11 @@ pub enum ShpError {
     ImplausibleCount { container: usize, count: u32 },
     /// A container entry points outside the file.
     #[error("container {container} entry {entry}: offset {offset:#x} outside file")]
-    EntryOutOfFile { container: usize, entry: usize, offset: u64 },
+    EntryOutOfFile {
+        container: usize,
+        entry: usize,
+        offset: u64,
+    },
     /// The offset is not one referenced by any container table.
     #[error("{offset:#x}: not a table target")]
     UnknownRecord { offset: usize },
@@ -60,7 +64,11 @@ pub enum ShpError {
     RowOverrun { offset: usize, row: usize },
     /// Decoded block exceeds [`MAX_DIM`] or [`MAX_PIXELS`].
     #[error("{offset:#x}: refusing {width}x{height} raster")]
-    TooLarge { offset: usize, width: usize, height: usize },
+    TooLarge {
+        offset: usize,
+        width: usize,
+        height: usize,
+    },
 }
 
 impl From<std::io::Error> for ShpError {
@@ -111,7 +119,10 @@ impl FrameHeader {
 
     /// Placeholder records mark empty frames with a zero box or sentinel offsets.
     pub fn is_placeholder(&self) -> bool {
-        self.box_h == 0 || self.box_w1 == 0 || self.dx.unsigned_abs() >= 1 << 30 || self.dy.unsigned_abs() >= 1 << 30
+        self.box_h == 0
+            || self.box_w1 == 0
+            || self.dx.unsigned_abs() >= 1 << 30
+            || self.dy.unsigned_abs() >= 1 << 30
     }
 }
 
@@ -193,15 +204,23 @@ impl ShapeFile {
             let count = u32::from_le_bytes([data[o + 4], data[o + 5], data[o + 6], data[o + 7]]);
             let table_len = 8 + 8 * count as usize;
             if count > MAX_ENTRIES || o + table_len > len {
-                return Err(ShpError::ImplausibleCount { container: ci, count });
+                return Err(ShpError::ImplausibleCount {
+                    container: ci,
+                    count,
+                });
             }
             let mut entries = Vec::with_capacity(count as usize);
             for i in 0..count as usize {
                 let e = o + 8 + 8 * i;
-                let rel = u32::from_le_bytes([data[e], data[e + 1], data[e + 2], data[e + 3]]) as u64;
+                let rel =
+                    u32::from_le_bytes([data[e], data[e + 1], data[e + 2], data[e + 3]]) as u64;
                 let abs = o as u64 + rel;
                 if abs >= len as u64 {
-                    return Err(ShpError::EntryOutOfFile { container: ci, entry: i, offset: abs });
+                    return Err(ShpError::EntryOutOfFile {
+                        container: ci,
+                        entry: i,
+                        offset: abs,
+                    });
                 }
                 entries.push(abs as usize);
             }
@@ -214,7 +233,12 @@ impl ShapeFile {
         let mut records: Vec<usize> = containers.iter().flatten().copied().collect();
         records.sort_unstable();
         records.dedup();
-        Ok(ShapeFile { data, containers, records, table_end: o })
+        Ok(ShapeFile {
+            data,
+            containers,
+            records,
+            table_end: o,
+        })
     }
 
     pub fn container_count(&self) -> usize {
@@ -263,7 +287,10 @@ impl ShapeFile {
         loop {
             // End of record: zero pad up to a 4-byte boundary, then a trailer.
             let t = (p + 3) & !3;
-            if t + TRAILER_LEN <= bound && data[p..t].iter().all(|&b| b == 0) && is_trailer(&data[t..t + TRAILER_LEN]) {
+            if t + TRAILER_LEN <= bound
+                && data[p..t].iter().all(|&b| b == 0)
+                && is_trailer(&data[t..t + TRAILER_LEN])
+            {
                 break;
             }
             if p >= limit {
@@ -308,13 +335,21 @@ impl ShapeFile {
                     }
                 }
                 if x > MAX_DIM {
-                    return Err(ShpError::TooLarge { offset, width: x, height: row + 1 });
+                    return Err(ShpError::TooLarge {
+                        offset,
+                        width: x,
+                        height: row + 1,
+                    });
                 }
             }
             width = width.max(x);
             rows.push(spans);
             if rows.len() > MAX_DIM {
-                return Err(ShpError::TooLarge { offset, width, height: rows.len() });
+                return Err(ShpError::TooLarge {
+                    offset,
+                    width,
+                    height: rows.len(),
+                });
             }
         }
 
@@ -323,7 +358,11 @@ impl ShapeFile {
             return Ok(Frame::empty(header));
         }
         if width * height > MAX_PIXELS {
-            return Err(ShpError::TooLarge { offset, width, height });
+            return Err(ShpError::TooLarge {
+                offset,
+                width,
+                height,
+            });
         }
         let mut indices = vec![0u8; width * height];
         let mut opaque = vec![false; width * height];
@@ -347,7 +386,10 @@ impl ShapeFile {
 
     /// Decode every entry of a container, in animation order.
     pub fn decode_container(&self, index: usize) -> Vec<Result<Frame, ShpError>> {
-        self.containers[index].iter().map(|&o| self.decode(o)).collect()
+        self.containers[index]
+            .iter()
+            .map(|&o| self.decode(o))
+            .collect()
     }
 }
 
@@ -392,7 +434,14 @@ mod tests {
         f
     }
 
-    fn header(box_h: u16, box_w1: u16, hot_y: i16, hot_x: i16, dx: i32, dy: i32) -> [u8; HEADER_LEN] {
+    fn header(
+        box_h: u16,
+        box_w1: u16,
+        hot_y: i16,
+        hot_x: i16,
+        dx: i32,
+        dy: i32,
+    ) -> [u8; HEADER_LEN] {
         let mut h = [0u8; HEADER_LEN];
         h[0..2].copy_from_slice(&box_h.to_le_bytes());
         h[2..4].copy_from_slice(&box_w1.to_le_bytes());
@@ -434,7 +483,8 @@ mod tests {
 
     #[test]
     fn placeholder_is_empty() {
-        let shp = ShapeFile::parse(synthetic(header(0, 0, 0, 0, 0x7fff_ff45, 0x7fff_ff31), &[])).unwrap();
+        let shp =
+            ShapeFile::parse(synthetic(header(0, 0, 0, 0, 0x7fff_ff45, 0x7fff_ff31), &[])).unwrap();
         let fr = shp.decode(shp.container(0)[0]).unwrap();
         assert!(fr.is_empty());
     }
@@ -446,20 +496,29 @@ mod tests {
         let n = f.len();
         f[n - 36..n - 12].fill(0xff);
         let shp = ShapeFile::parse(f).unwrap();
-        assert!(matches!(shp.decode(shp.container(0)[0]), Err(ShpError::NoTrailer { .. })));
+        assert!(matches!(
+            shp.decode(shp.container(0)[0]),
+            Err(ShpError::NoTrailer { .. })
+        ));
     }
 
     #[test]
     fn rejects_offsets_not_in_tables() {
         let shp = ShapeFile::parse(synthetic(header(2, 2, 0, 0, 0, 0), &[3, 7, 0])).unwrap();
-        assert!(matches!(shp.decode(17), Err(ShpError::UnknownRecord { offset: 17 })));
+        assert!(matches!(
+            shp.decode(17),
+            Err(ShpError::UnknownRecord { offset: 17 })
+        ));
     }
 
     #[test]
     fn rejects_entry_outside_file() {
         let mut f = synthetic(header(2, 2, 0, 0, 0, 0), &[3, 7, 0]);
         f[8..12].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
-        assert!(matches!(ShapeFile::parse(f), Err(ShpError::EntryOutOfFile { .. })));
+        assert!(matches!(
+            ShapeFile::parse(f),
+            Err(ShpError::EntryOutOfFile { .. })
+        ));
     }
 
     /// Decode the real cache when `NETSTORM_DIR` points at a NetStorm install.
@@ -488,6 +547,10 @@ mod tests {
         // Reference decoder (tools/shp_decode.py) reports 4121 ok, 3 bad, 3 not fitting.
         assert_eq!(ok + bad, 4124);
         assert!(bad <= 3, "{bad} records failed");
-        assert!(fits >= ok - 3, "{} frames do not fit their canvas", ok - fits);
+        assert!(
+            fits >= ok - 3,
+            "{} frames do not fit their canvas",
+            ok - fits
+        );
     }
 }

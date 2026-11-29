@@ -29,10 +29,16 @@ pub fn parse_chapter(file: &str, text: &str) -> Option<Chapter> {
     let mut missions = Vec::new();
     for line in text.lines() {
         let t = line.trim();
-        if let Some(rest) = t.strip_prefix("$Checked=").or_else(|| t.strip_prefix("$checked=")) {
+        if let Some(rest) = t
+            .strip_prefix("$Checked=")
+            .or_else(|| t.strip_prefix("$checked="))
+        {
             let parts: Vec<&str> = rest.split(',').collect();
             if parts.len() >= 3 && parts[1].trim().eq_ignore_ascii_case("MissionBegin") {
-                missions.push(Entry { label: parts[0].trim().to_string(), mission: parts[2].trim().to_ascii_lowercase() });
+                missions.push(Entry {
+                    label: parts[0].trim().to_string(),
+                    mission: parts[2].trim().to_ascii_lowercase(),
+                });
             }
         } else if title.is_empty() {
             if let Some((k, v)) = t.split_once('=') {
@@ -42,7 +48,11 @@ pub fn parse_chapter(file: &str, text: &str) -> Option<Chapter> {
             }
         }
     }
-    (!missions.is_empty()).then(|| Chapter { file: file.to_ascii_lowercase(), title, missions })
+    (!missions.is_empty()).then(|| Chapter {
+        file: file.to_ascii_lowercase(),
+        title,
+        missions,
+    })
 }
 
 /// How hard the campaign's later chapters are: the menu files come in
@@ -77,14 +87,17 @@ impl Difficulty {
 /// The chapters in order, `offical1`, `offical2` and so on, each from its
 /// menu at that difficulty where there is one, else from the plain one.
 pub fn chapters(archive: &Archive, difficulty: Difficulty) -> Vec<Chapter> {
-    let mut found: std::collections::BTreeMap<u32, (bool, Chapter)> = std::collections::BTreeMap::new();
+    let mut found: std::collections::BTreeMap<u32, (bool, Chapter)> =
+        std::collections::BTreeMap::new();
     for (i, e) in archive.entries().iter().enumerate() {
         if !e.extension().eq_ignore_ascii_case("english") {
             continue;
         }
         let stem = e.basename().to_ascii_lowercase();
         let stem = stem.strip_suffix(".english").unwrap_or(&stem).to_string();
-        let Some(digits) = stem.strip_prefix("offical") else { continue };
+        let Some(digits) = stem.strip_prefix("offical") else {
+            continue;
+        };
         if digits.is_empty() || digits.len() > 2 || !digits.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
@@ -113,7 +126,19 @@ mod tests {
         let c = parse_chapter("Offical1", text).unwrap();
         assert_eq!(c.file, "offical1");
         assert_eq!(c.title, "Early Lessons");
-        assert_eq!(c.missions, vec![Entry { label: "1 First Steps".into(), mission: "lesson1".into() }, Entry { label: "2 Next Steps".into(), mission: "lesson2".into() }]);
+        assert_eq!(
+            c.missions,
+            vec![
+                Entry {
+                    label: "1 First Steps".into(),
+                    mission: "lesson1".into()
+                },
+                Entry {
+                    label: "2 Next Steps".into(),
+                    mission: "lesson2".into()
+                }
+            ]
+        );
         assert!(parse_chapter("x", "title = \"Nothing\"\n").is_none());
     }
 }

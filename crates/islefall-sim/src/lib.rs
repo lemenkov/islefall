@@ -13,8 +13,8 @@ pub mod command;
 pub mod config;
 pub mod generate;
 pub mod grid;
-pub mod map;
 pub mod island;
+pub mod map;
 pub mod path;
 pub mod pieces;
 pub mod rules;
@@ -24,15 +24,18 @@ pub mod unit;
 pub mod world;
 
 pub use ai::{Ai, AiMove};
+pub use command::{Applied, Command, Entry, Replay};
 pub use config::{Config, ConfigError};
-pub use map::{MapDef, MapError};
-pub use script::{ScriptError, Scripts};
 pub use grid::Cell;
 pub use island::IslandMap;
+pub use map::{MapDef, MapError};
 pub use path::{find_path, find_path_costed};
 pub use pieces::{Piece, PieceQueue};
 pub use rules::{EnergyNeed, TypeRules, Walk};
+pub use script::{ScriptError, Scripts};
 pub use structure::{Structure, Weapon};
 pub use unit::{Dir8, Pos, Task, Unit};
-pub use command::{Applied, Command, Entry, Replay};
-pub use world::{BridgeState, DropError, Event, EventKind, FenceLine, PieceError, ProductionError, World, speed_per_tick};
+pub use world::{
+    BridgeState, DropError, Event, EventKind, FenceLine, PieceError, ProductionError, World,
+    speed_per_tick,
+};

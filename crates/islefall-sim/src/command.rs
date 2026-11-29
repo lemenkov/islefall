@@ -22,30 +22,73 @@ use thiserror::Error;
 #[serde(deny_unknown_fields)]
 pub enum Command {
     /// Walk or fly a unit to a cell, dropping any task.
-    Move { unit: usize, to: Cell },
+    Move {
+        unit: usize,
+        to: Cell,
+    },
     /// Lay the piece in queue slot `slot`, turned `rotations` quarter turns, with its origin at `at`.
-    PlacePiece { slot: usize, rotations: u8, at: Cell },
+    PlacePiece {
+        slot: usize,
+        rotations: u8,
+        at: Cell,
+    },
     /// Drop a structure of type `kind` with its hotspot at `at`.
-    Drop { kind: String, at: Cell },
+    Drop {
+        kind: String,
+        at: Cell,
+    },
     /// Place a unit of type `kind` at `at`.
-    PlaceUnit { kind: String, at: Cell },
+    PlaceUnit {
+        kind: String,
+        at: Cell,
+    },
     /// Put a type into production at a Workshop.
-    Produce { kind: String },
-    Harvest { unit: usize, geyser: usize },
-    Capture { unit: usize, priest: usize },
-    Sacrifice { unit: usize, altar: usize },
-    Read { unit: usize, obelisk: usize },
-    Cast { unit: usize },
-    Pray { unit: usize },
-    Salvage { structure: usize },
-    Upgrade { structure: usize },
+    Produce {
+        kind: String,
+    },
+    Harvest {
+        unit: usize,
+        geyser: usize,
+    },
+    Capture {
+        unit: usize,
+        priest: usize,
+    },
+    Sacrifice {
+        unit: usize,
+        altar: usize,
+    },
+    Read {
+        unit: usize,
+        obelisk: usize,
+    },
+    Cast {
+        unit: usize,
+    },
+    Pray {
+        unit: usize,
+    },
+    Salvage {
+        structure: usize,
+    },
+    Upgrade {
+        structure: usize,
+    },
     /// Spend a sacrifice on the Knowledge of a type, or on raising the Altar.
-    Learn { kind: String },
+    Learn {
+        kind: String,
+    },
     UpgradeAltar,
     /// Battlemaster tools: crack, harden or destroy a bridge cell outright.
-    CrackBridge { at: Cell },
-    HardenBridge { at: Cell },
-    DestroyBridge { at: Cell },
+    CrackBridge {
+        at: Cell,
+    },
+    HardenBridge {
+        at: Cell,
+    },
+    DestroyBridge {
+        at: Cell,
+    },
 }
 
 /// What a command did, for the status line.
@@ -63,9 +106,13 @@ impl World {
             return &mut self.queue;
         }
         let cfg = &self.cfg;
-        self.queues
-            .entry(owner)
-            .or_insert_with(|| PieceQueue::from_defs(&cfg.bridges.pieces, cfg.bridges.piece_slots, cfg.bridges.queue_seed.wrapping_add(owner as u64)))
+        self.queues.entry(owner).or_insert_with(|| {
+            PieceQueue::from_defs(
+                &cfg.bridges.pieces,
+                cfg.bridges.piece_slots,
+                cfg.bridges.queue_seed.wrapping_add(owner as u64),
+            )
+        })
     }
 
     fn own_unit(&self, owner: u8, unit: usize) -> Result<(), String> {
@@ -86,58 +133,136 @@ impl World {
 
     /// Carry out a player's command. Failure leaves the world as it was
     /// and says why; the same command fails the same way on every machine.
-    pub fn apply(&mut self, owner: u8, cmd: &Command, scripts: &Scripts) -> Result<Applied, String> {
-        let done = |message: String| Ok(Applied { message, unit: None });
+    pub fn apply(
+        &mut self,
+        owner: u8,
+        cmd: &Command,
+        scripts: &Scripts,
+    ) -> Result<Applied, String> {
+        let done = |message: String| {
+            Ok(Applied {
+                message,
+                unit: None,
+            })
+        };
         match cmd {
             Command::Move { unit, to } => {
                 self.own_unit(owner, *unit)?;
-                if self.command_move(*unit, *to) { done(format!("unit {unit} ordered to {to:?}")) } else { Err(format!("{to:?} is unreachable for unit {unit}")) }
+                if self.command_move(*unit, *to) {
+                    done(format!("unit {unit} ordered to {to:?}"))
+                } else {
+                    Err(format!("{to:?} is unreachable for unit {unit}"))
+                }
             }
-            Command::PlacePiece { slot, rotations, at } => {
+            Command::PlacePiece {
+                slot,
+                rotations,
+                at,
+            } => {
                 let queue = self.queue_for(owner);
-                let Some(piece) = queue.slots.get(*slot).cloned() else { return Err(format!("no piece in slot {slot}")) };
+                let Some(piece) = queue.slots.get(*slot).cloned() else {
+                    return Err(format!("no piece in slot {slot}"));
+                };
                 let mut piece = piece;
                 for _ in 0..(*rotations % 4) {
                     piece = piece.rotated();
                 }
                 let cells = piece.cells_at(*at);
                 let (now, harden) = (self.tick, self.cfg.ticks(self.cfg.bridges.harden_seconds));
-                let fresh = self.cfg.bridges.harden_seconds > 0.0 && self.queue_for(owner).fresh(*slot, now, harden);
-                self.place_piece_as(owner, &cells, fresh).map_err(|e| format!("cannot place {}: {e}", piece.name))?;
+                let fresh = self.cfg.bridges.harden_seconds > 0.0
+                    && self.queue_for(owner).fresh(*slot, now, harden);
+                self.place_piece_as(owner, &cells, fresh)
+                    .map_err(|e| format!("cannot place {}: {e}", piece.name))?;
                 self.queue_for(owner).refill(*slot, now);
-                done(if fresh { format!("{} piece placed at {at:?}, still cracked: it had not hardened", piece.name) } else { format!("{} piece placed at {at:?}", piece.name) })
+                done(if fresh {
+                    format!(
+                        "{} piece placed at {at:?}, still cracked: it had not hardened",
+                        piece.name
+                    )
+                } else {
+                    format!("{} piece placed at {at:?}", piece.name)
+                })
             }
             Command::Drop { kind, at } => {
-                let rules = self.types.get(kind).cloned().ok_or_else(|| format!("unknown type {kind}"))?;
-                self.drop_structure_for(owner, kind, &rules, *at).map_err(|e| format!("cannot drop {kind}: {e}"))?;
+                let rules = self
+                    .types
+                    .get(kind)
+                    .cloned()
+                    .ok_or_else(|| format!("unknown type {kind}"))?;
+                self.drop_structure_for(owner, kind, &rules, *at)
+                    .map_err(|e| format!("cannot drop {kind}: {e}"))?;
                 done(format!("{kind} placed; a stream will build it"))
             }
             Command::PlaceUnit { kind, at } => {
-                let rules = self.types.get(kind).cloned().ok_or_else(|| format!("unknown type {kind}"))?;
-                let i = self.place_unit_for(owner, kind, &rules, *at).map_err(|e| format!("cannot place {kind}: {e}"))?;
-                Ok(Applied { message: format!("{kind} placed as unit {i}"), unit: Some(i) })
+                let rules = self
+                    .types
+                    .get(kind)
+                    .cloned()
+                    .ok_or_else(|| format!("unknown type {kind}"))?;
+                let i = self
+                    .place_unit_for(owner, kind, &rules, *at)
+                    .map_err(|e| format!("cannot place {kind}: {e}"))?;
+                Ok(Applied {
+                    message: format!("{kind} placed as unit {i}"),
+                    unit: Some(i),
+                })
             }
             Command::Produce { kind } => {
-                let rules = self.types.get(kind).cloned().ok_or_else(|| format!("unknown type {kind}"))?;
-                let ws = self.put_into_production(owner, kind, &rules, scripts).map_err(|e| format!("{kind}: {e}"))?;
+                let rules = self
+                    .types
+                    .get(kind)
+                    .cloned()
+                    .ok_or_else(|| format!("unknown type {kind}"))?;
+                let ws = self
+                    .put_into_production(owner, kind, &rules, scripts)
+                    .map_err(|e| format!("{kind}: {e}"))?;
                 let s = &self.structures[ws];
-                done(format!("{kind} in production at {} ({} of {} slots used)", s.kind, s.production.len(), s.slots))
+                done(format!(
+                    "{kind} in production at {} ({} of {} slots used)",
+                    s.kind,
+                    s.production.len(),
+                    s.slots
+                ))
             }
             Command::Harvest { unit, geyser } => {
                 self.own_unit(owner, *unit)?;
-                if self.order_harvest(*unit, *geyser) { done(format!("unit {unit} harvesting geyser {geyser}")) } else { Err(format!("unit {unit} cannot harvest geyser {geyser}: needs a Temple or Outpost and a way there")) }
+                if self.order_harvest(*unit, *geyser) {
+                    done(format!("unit {unit} harvesting geyser {geyser}"))
+                } else {
+                    Err(format!(
+                        "unit {unit} cannot harvest geyser {geyser}: needs a Temple or Outpost and a way there"
+                    ))
+                }
             }
             Command::Capture { unit, priest } => {
                 self.own_unit(owner, *unit)?;
-                if self.order_capture(*unit, *priest) { done(format!("unit {unit} sent to capture the priest")) } else { Err(format!("unit {unit} cannot capture: needs a Transport and a stunned or floating priest")) }
+                if self.order_capture(*unit, *priest) {
+                    done(format!("unit {unit} sent to capture the priest"))
+                } else {
+                    Err(format!(
+                        "unit {unit} cannot capture: needs a Transport and a stunned or floating priest"
+                    ))
+                }
             }
             Command::Sacrifice { unit, altar } => {
                 self.own_unit(owner, *unit)?;
-                if self.order_sacrifice(*unit, *altar) { done(format!("unit {unit} carries the priest to the altar")) } else { Err(format!("unit {unit} carries no priest, or that is not your altar")) }
+                if self.order_sacrifice(*unit, *altar) {
+                    done(format!("unit {unit} carries the priest to the altar"))
+                } else {
+                    Err(format!(
+                        "unit {unit} carries no priest, or that is not your altar"
+                    ))
+                }
             }
             Command::Read { unit, obelisk } => {
                 self.own_unit(owner, *unit)?;
-                if self.order_read(*unit, *obelisk) { done(format!("unit {unit} goes to read the Obelisk")) } else { Err(format!("unit {unit} cannot read it: needs a free Transport and an Obelisk with a Spell")) }
+                if self.order_read(*unit, *obelisk) {
+                    done(format!("unit {unit} goes to read the Obelisk"))
+                } else {
+                    Err(format!(
+                        "unit {unit} cannot read it: needs a free Transport and an Obelisk with a Spell"
+                    ))
+                }
             }
             Command::Cast { unit } => {
                 self.own_unit(owner, *unit)?;
@@ -146,44 +271,85 @@ impl World {
                     None => format!("unit {unit} knows no Spell; read an Obelisk or pray"),
                     Some(_) => format!("unit {unit} cannot cast: {e}"),
                 })?;
-                done(format!("unit {unit} casts {}", self.units[*unit].spell.as_deref().unwrap_or("?")))
+                done(format!(
+                    "unit {unit} casts {}",
+                    self.units[*unit].spell.as_deref().unwrap_or("?")
+                ))
             }
             Command::Pray { unit } => {
                 self.own_unit(owner, *unit)?;
-                if self.order_pray(*unit) { done(format!("unit {unit} prays")) } else { Err(format!("unit {unit} cannot pray: needs a free High Priest without a Spell")) }
+                if self.order_pray(*unit) {
+                    done(format!("unit {unit} prays"))
+                } else {
+                    Err(format!(
+                        "unit {unit} cannot pray: needs a free High Priest without a Spell"
+                    ))
+                }
             }
             Command::Salvage { structure } => {
-                let kind = self.structures.get(*structure).map(|s| s.kind.clone()).ok_or_else(|| format!("no structure {structure}"))?;
+                let kind = self
+                    .structures
+                    .get(*structure)
+                    .map(|s| s.kind.clone())
+                    .ok_or_else(|| format!("no structure {structure}"))?;
                 match self.salvage_for(owner, *structure, scripts) {
                     Some(refund) => done(format!("salvaged {kind} for {refund} Storm Power")),
                     None => Err(format!("cannot salvage {kind}")),
                 }
             }
             Command::Upgrade { structure } => {
-                let kind = self.structures.get(*structure).map(|s| s.kind.clone()).ok_or_else(|| format!("no structure {structure}"))?;
-                let level = self.upgrade_workshop(owner, *structure).map_err(|e| format!("cannot upgrade {kind}: {e}"))?;
-                done(format!("{kind} upgraded to level {level}: {} slots", self.structures[*structure].slots))
+                let kind = self
+                    .structures
+                    .get(*structure)
+                    .map(|s| s.kind.clone())
+                    .ok_or_else(|| format!("no structure {structure}"))?;
+                let level = self
+                    .upgrade_workshop(owner, *structure)
+                    .map_err(|e| format!("cannot upgrade {kind}: {e}"))?;
+                done(format!(
+                    "{kind} upgraded to level {level}: {} slots",
+                    self.structures[*structure].slots
+                ))
             }
             Command::Learn { kind } => {
-                let bit = self.learn(owner, kind).map_err(|e| format!("cannot learn {kind}: {e}"))?;
+                let bit = self
+                    .learn(owner, kind)
+                    .map_err(|e| format!("cannot learn {kind}: {e}"))?;
                 done(format!("the Furies grant the Knowledge of {kind} ({bit})"))
             }
             Command::UpgradeAltar => {
-                let level = self.upgrade_altar(owner).map_err(|e| format!("cannot raise the Altar: {e}"))?;
+                let level = self
+                    .upgrade_altar(owner)
+                    .map_err(|e| format!("cannot raise the Altar: {e}"))?;
                 done(format!("the Altar rises to level {level}"))
             }
             Command::CrackBridge { at } => {
                 self.own_bridge(owner, *at)?;
-                if self.crack_bridge(*at) { done(format!("cracked {at:?}")) } else { Err(format!("nothing to crack at {at:?}")) }
+                if self.crack_bridge(*at) {
+                    done(format!("cracked {at:?}"))
+                } else {
+                    Err(format!("nothing to crack at {at:?}"))
+                }
             }
             Command::HardenBridge { at } => {
                 self.own_bridge(owner, *at)?;
-                if self.harden_bridge(*at) { done(format!("hardened {at:?}")) } else { Err(format!("nothing to harden at {at:?}")) }
+                if self.harden_bridge(*at) {
+                    done(format!("hardened {at:?}"))
+                } else {
+                    Err(format!("nothing to harden at {at:?}"))
+                }
             }
             Command::DestroyBridge { at } => {
                 self.own_bridge(owner, *at)?;
                 let before = self.bridges.len();
-                if self.destroy_bridge(*at) { done(format!("destroyed {at:?}; {} bridge cells fell", before.saturating_sub(1 + self.bridges.len()))) } else { Err(format!("no bridge at {at:?}")) }
+                if self.destroy_bridge(*at) {
+                    done(format!(
+                        "destroyed {at:?}; {} bridge cells fell",
+                        before.saturating_sub(1 + self.bridges.len())
+                    ))
+                } else {
+                    Err(format!("no bridge at {at:?}"))
+                }
             }
         }
     }
@@ -338,7 +504,12 @@ impl Replay {
     }
 
     pub fn record(&mut self, tick: u64, owner: u8, command: Command, accepted: bool) {
-        self.commands.push(Entry { tick, owner, command, accepted });
+        self.commands.push(Entry {
+            tick,
+            owner,
+            command,
+            accepted,
+        });
     }
 
     /// The commands due at `tick`, in the order they were given.
@@ -362,8 +533,14 @@ impl Replay {
         for e in self.due(tick) {
             match (world.apply(e.owner, &e.command, scripts), e.accepted) {
                 (Ok(_), true) | (Err(_), false) => {}
-                (Ok(_), false) => drifted.push(format!("player {}'s {:?} was refused in the recording and is taken now", e.owner, e.command)),
-                (Err(why), true) => drifted.push(format!("player {}'s {:?} was taken in the recording and is refused now: {why}", e.owner, e.command)),
+                (Ok(_), false) => drifted.push(format!(
+                    "player {}'s {:?} was refused in the recording and is taken now",
+                    e.owner, e.command
+                )),
+                (Err(why), true) => drifted.push(format!(
+                    "player {}'s {:?} was taken in the recording and is refused now: {why}",
+                    e.owner, e.command
+                )),
             }
         }
         drifted
@@ -383,11 +560,41 @@ mod tests {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 10, 6), 0);
         w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 6), 1);
-        w.register_type("residence", TypeRules { foot_x: 2, foot_y: 2, is_temple: true, produces: Some(Theme::Sun), may_drop_on_rim: true, ..TypeRules::plain() });
-        w.register_type("sunwalker", TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() });
-        w.register_type("treetwo", TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 100, cost: 100, build_seconds: 1.0, ..TypeRules::plain() });
+        w.register_type(
+            "residence",
+            TypeRules {
+                foot_x: 2,
+                foot_y: 2,
+                is_temple: true,
+                produces: Some(Theme::Sun),
+                may_drop_on_rim: true,
+                ..TypeRules::plain()
+            },
+        );
+        w.register_type(
+            "sunwalker",
+            TypeRules {
+                is_unit: true,
+                is_transport: true,
+                max_hit_points: 50,
+                speed: 3.0,
+                ..TypeRules::plain()
+            },
+        );
+        w.register_type(
+            "treetwo",
+            TypeRules {
+                foot_x: 1,
+                foot_y: 1,
+                max_hit_points: 100,
+                cost: 100,
+                build_seconds: 1.0,
+                ..TypeRules::plain()
+            },
+        );
         let temple = w.types["residence"].clone();
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.powers = vec![2000; 4];
         w.energy_enforced = true;
         w
@@ -398,24 +605,68 @@ mod tests {
         let scripts = test_scripts();
         let mut w = arena();
         let harden = w.cfg.ticks(w.cfg.bridges.harden_seconds);
-        assert!(w.queue.fresh(0, w.tick, harden), "new on offer: still cracked");
+        assert!(
+            w.queue.fresh(0, w.tick, harden),
+            "new on offer: still cracked"
+        );
         // Straight off the island's east rim, the moment the game starts.
-        let said = w.apply(0, &Command::PlacePiece { slot: 0, rotations: 0, at: Cell::new(10, 1) }, &scripts).unwrap();
+        let said = w
+            .apply(
+                0,
+                &Command::PlacePiece {
+                    slot: 0,
+                    rotations: 0,
+                    at: Cell::new(10, 1),
+                },
+                &scripts,
+            )
+            .unwrap();
         assert!(said.message.contains("cracked"), "{}", said.message);
-        assert!(!w.bridges.is_empty() && w.bridges.values().all(|s| *s == crate::BridgeState::Cracked));
+        assert!(
+            !w.bridges.is_empty()
+                && w.bridges
+                    .values()
+                    .all(|s| *s == crate::BridgeState::Cracked)
+        );
         // Its replacement came on offer just now; the other slots harden with time.
         assert!(w.queue.fresh(0, w.tick, harden));
         for _ in 0..harden {
             w.step(&scripts);
         }
-        assert!(!w.queue.fresh(1, w.tick, harden) && !w.queue.fresh(0, w.tick, harden), "hardened in the window");
+        assert!(
+            !w.queue.fresh(1, w.tick, harden) && !w.queue.fresh(0, w.tick, harden),
+            "hardened in the window"
+        );
         let before = w.bridges.len();
-        let origin = (11..20).find_map(|x| (0..6).map(move |y| Cell::new(x, y)).find(|&at| w.can_place_piece_for(0, &w.queue.slots[1].cells_at(at)).is_ok()));
+        let origin = (11..20).find_map(|x| {
+            (0..6).map(move |y| Cell::new(x, y)).find(|&at| {
+                w.can_place_piece_for(0, &w.queue.slots[1].cells_at(at))
+                    .is_ok()
+            })
+        });
         let at = origin.expect("somewhere off the new bridge or the rim takes the piece");
-        let said = w.apply(0, &Command::PlacePiece { slot: 1, rotations: 0, at }, &scripts).unwrap();
+        let said = w
+            .apply(
+                0,
+                &Command::PlacePiece {
+                    slot: 1,
+                    rotations: 0,
+                    at,
+                },
+                &scripts,
+            )
+            .unwrap();
         assert!(!said.message.contains("cracked"), "{}", said.message);
-        let sound = w.bridges.values().filter(|s| **s == crate::BridgeState::Normal).count();
-        assert_eq!(sound, w.bridges.len() - before, "the hardened piece is sound, the first stays cracked");
+        let sound = w
+            .bridges
+            .values()
+            .filter(|s| **s == crate::BridgeState::Normal)
+            .count();
+        assert_eq!(
+            sound,
+            w.bridges.len() - before,
+            "the hardened piece is sound, the first stays cracked"
+        );
     }
 
     #[test]
@@ -430,8 +681,24 @@ mod tests {
             }
             let before = w.snapshot();
             if give {
-                w.apply(0, &Command::PlaceUnit { kind: "sunwalker".into(), at: Cell::new(4, 1) }, &scripts).unwrap();
-                w.apply(0, &Command::Move { unit: 0, to: Cell::new(8, 4) }, &scripts).unwrap();
+                w.apply(
+                    0,
+                    &Command::PlaceUnit {
+                        kind: "sunwalker".into(),
+                        at: Cell::new(4, 1),
+                    },
+                    &scripts,
+                )
+                .unwrap();
+                w.apply(
+                    0,
+                    &Command::Move {
+                        unit: 0,
+                        to: Cell::new(8, 4),
+                    },
+                    &scripts,
+                )
+                .unwrap();
             }
             for _ in 0..90 {
                 w.step(&scripts);
@@ -448,19 +715,74 @@ mod tests {
             w.hash()
         };
         let never = run(false, false);
-        assert_eq!(run(true, true), never, "given and taken back: the same world as never given");
+        assert_eq!(
+            run(true, true),
+            never,
+            "given and taken back: the same world as never given"
+        );
         assert_ne!(run(true, false), never, "given and kept: a different world");
     }
 
     fn script() -> Replay {
-        let mut r = Replay { map: "arena".into(), commands: Vec::new() };
-        r.record(0, 0, Command::PlaceUnit { kind: "sunwalker".into(), at: Cell::new(4, 1) }, true);
-        r.record(1, 0, Command::Move { unit: 0, to: Cell::new(8, 4) }, true);
-        r.record(2, 0, Command::PlacePiece { slot: 0, rotations: 1, at: Cell::new(10, 2) }, true);
-        r.record(3, 0, Command::Drop { kind: "treetwo".into(), at: Cell::new(6, 3) }, true);
-        r.record(4, 1, Command::Move { unit: 0, to: Cell::new(1, 1) }, true);
+        let mut r = Replay {
+            map: "arena".into(),
+            commands: Vec::new(),
+        };
+        r.record(
+            0,
+            0,
+            Command::PlaceUnit {
+                kind: "sunwalker".into(),
+                at: Cell::new(4, 1),
+            },
+            true,
+        );
+        r.record(
+            1,
+            0,
+            Command::Move {
+                unit: 0,
+                to: Cell::new(8, 4),
+            },
+            true,
+        );
+        r.record(
+            2,
+            0,
+            Command::PlacePiece {
+                slot: 0,
+                rotations: 1,
+                at: Cell::new(10, 2),
+            },
+            true,
+        );
+        r.record(
+            3,
+            0,
+            Command::Drop {
+                kind: "treetwo".into(),
+                at: Cell::new(6, 3),
+            },
+            true,
+        );
+        r.record(
+            4,
+            1,
+            Command::Move {
+                unit: 0,
+                to: Cell::new(1, 1),
+            },
+            true,
+        );
         // The piece went down cracked, laid before it had hardened: harden it.
-        r.record(5, 0, Command::HardenBridge { at: Cell::new(10, 2) }, true);
+        r.record(
+            5,
+            0,
+            Command::HardenBridge {
+                at: Cell::new(10, 2),
+            },
+            true,
+        );
         r
     }
 
@@ -481,14 +803,29 @@ mod tests {
         let (b, drift_b, _) = run(&replay);
         assert_eq!(a, b, "two runs of one replay agree");
         assert_eq!(drift_a, drift_b);
-        assert_eq!(drift_a, 1, "the enemy's order for my unit was refused though recorded as taken");
+        assert_eq!(
+            drift_a, 1,
+            "the enemy's order for my unit was refused though recorded as taken"
+        );
         assert_eq!(wa.units[0].cell(), Cell::new(8, 4), "the golem walked");
-        assert!(wa.structures.iter().any(|s| s.kind == "treetwo" && s.complete()), "the tree was built by the stream");
+        assert!(
+            wa.structures
+                .iter()
+                .any(|s| s.kind == "treetwo" && s.complete()),
+            "the tree was built by the stream"
+        );
         let mut other = script();
-        other.commands[1].command = Command::Move { unit: 0, to: Cell::new(7, 4) };
+        other.commands[1].command = Command::Move {
+            unit: 0,
+            to: Cell::new(7, 4),
+        };
         assert_ne!(run(&other).0, a, "a different command, a different world");
         let text = replay.to_toml();
-        assert_eq!(Replay::parse(&text).unwrap(), replay, "replays round-trip through TOML");
+        assert_eq!(
+            Replay::parse(&text).unwrap(),
+            replay,
+            "replays round-trip through TOML"
+        );
     }
 
     #[test]
@@ -511,6 +848,10 @@ mod tests {
             back.step(&scripts);
         }
         assert_eq!(back.hash(), w.hash(), "and it goes on the same way");
-        assert!(bytes.len() < 64 * 1024, "a small world is a small snapshot ({} bytes)", bytes.len());
+        assert!(
+            bytes.len() < 64 * 1024,
+            "a small world is a small snapshot ({} bytes)",
+            bytes.len()
+        );
     }
 }

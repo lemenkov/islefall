@@ -258,7 +258,16 @@ pub struct RockRules {
 impl Default for RockRules {
     fn default() -> Self {
         RockRules {
-            ramp: vec![[20, 10, 4], [44, 22, 8], [70, 36, 12], [98, 52, 18], [126, 70, 24], [152, 90, 34], [178, 112, 46], [200, 136, 64]],
+            ramp: vec![
+                [20, 10, 4],
+                [44, 22, 8],
+                [70, 36, 12],
+                [98, 52, 18],
+                [126, 70, 24],
+                [152, 90, 34],
+                [178, 112, 46],
+                [200, 136, 64],
+            ],
             depth_min: 22,
             depth_max: 42,
             end_depth: 7,
@@ -473,7 +482,9 @@ fn default_islet() -> [i32; 2] {
     [12, 9]
 }
 fn default_themes() -> Vec<String> {
-    ["sun", "wind", "rain", "thunder"].map(String::from).to_vec()
+    ["sun", "wind", "rain", "thunder"]
+        .map(String::from)
+        .to_vec()
 }
 
 /// The panel down the left of the screen, built from the original's art.
@@ -612,7 +623,14 @@ pub struct FireRules {
 impl Default for FireRules {
     fn default() -> Self {
         FireRules {
-            ramp: vec![[92, 20, 12], [168, 40, 12], [228, 92, 16], [248, 156, 28], [252, 208, 60], [255, 240, 150]],
+            ramp: vec![
+                [92, 20, 12],
+                [168, 40, 12],
+                [228, 92, 16],
+                [248, 156, 28],
+                [252, 208, 60],
+                [255, 240, 150],
+            ],
             smoke_ramp: vec![[44, 42, 44], [76, 74, 76], [112, 110, 112], [152, 150, 152]],
             flame_sizes: vec![[8, 12], [10, 16], [12, 20]],
             variants: 3,
@@ -768,7 +786,13 @@ pub struct Poses {
 impl Animation {
     /// The pose label of a unit in this state, if it is not simply walking
     /// or standing, and whether it plays once rather than looping.
-    pub fn pose(&self, floating: bool, praying: bool, casting: bool, facing: crate::unit::Dir8) -> Option<(&str, bool)> {
+    pub fn pose(
+        &self,
+        floating: bool,
+        praying: bool,
+        casting: bool,
+        facing: crate::unit::Dir8,
+    ) -> Option<(&str, bool)> {
         use crate::unit::Dir8;
         if floating {
             return self.poses.floating.as_deref().map(|l| (l, false));
@@ -797,7 +821,9 @@ fn default_construction_stages() -> u32 {
 }
 
 fn default_cardinal_order() -> Vec<String> {
-    ["north", "east", "south", "west"].map(String::from).to_vec()
+    ["north", "east", "south", "west"]
+        .map(String::from)
+        .to_vec()
 }
 
 fn default_turn_seconds() -> f32 {
@@ -1132,7 +1158,13 @@ fn default_unit_rate() -> String {
     "medium".into()
 }
 fn default_refresh_rates() -> BTreeMap<String, f64> {
-    [("slow".to_string(), 3.0), ("medium".to_string(), 2.0), ("fast".to_string(), 1.0)].into_iter().collect()
+    [
+        ("slow".to_string(), 3.0),
+        ("medium".to_string(), 2.0),
+        ("fast".to_string(), 1.0),
+    ]
+    .into_iter()
+    .collect()
 }
 fn default_refresh_min_seconds() -> f64 {
     2.0
@@ -1141,7 +1173,10 @@ fn default_refresh_min_seconds() -> f64 {
 impl Production {
     /// Seconds per hundred Storm Power at the configured Unit Rate.
     pub fn refresh_rate(&self) -> f64 {
-        self.refresh_rates.get(&self.unit_rate).copied().unwrap_or(0.0)
+        self.refresh_rates
+            .get(&self.unit_rate)
+            .copied()
+            .unwrap_or(0.0)
     }
 }
 
@@ -1164,7 +1199,11 @@ pub struct Knowledge {
 
 impl Default for Knowledge {
     fn default() -> Self {
-        Knowledge { altar_levels: 3, auto_choose: false, rank_bonus_percent: 25 }
+        Knowledge {
+            altar_levels: 3,
+            auto_choose: false,
+            rank_bonus_percent: 25,
+        }
     }
 }
 
@@ -1571,10 +1610,18 @@ impl Config {
         if self.air.respawn_seconds <= 0.0 || self.air.strike_range < 0 {
             return bad("air timings must be positive");
         }
-        if self.air.attackers.values().any(|a| a.life_seconds.is_some_and(|s| s <= 0.0)) || self.air.default_life_seconds <= 0.0 {
+        if self
+            .air
+            .attackers
+            .values()
+            .any(|a| a.life_seconds.is_some_and(|s| s <= 0.0))
+            || self.air.default_life_seconds <= 0.0
+        {
             return bad("air.attackers life_seconds must be positive");
         }
-        if self.controls.unit_keys.len() != self.controls.unit_tools.len() || self.controls.unit_tools.is_empty() {
+        if self.controls.unit_keys.len() != self.controls.unit_tools.len()
+            || self.controls.unit_tools.is_empty()
+        {
             return bad("controls.unit_keys and unit_tools must pair up");
         }
         if !(0.0..=1.0).contains(&self.sounds.volume) {
@@ -1584,23 +1631,46 @@ impl Config {
             return bad("spells.default_cast_seconds must be positive");
         }
         if self.production.workshop_slots.is_empty() || self.construction.power_per_rate <= 0.0 {
-            return bad("production.workshop_slots needs a level and construction.power_per_rate must be positive");
+            return bad(
+                "production.workshop_slots needs a level and construction.power_per_rate must be positive",
+            );
         }
-        if !self.production.refresh_rates.contains_key(&self.production.unit_rate) || self.production.refresh_min_seconds < 0.0 {
+        if !self
+            .production
+            .refresh_rates
+            .contains_key(&self.production.unit_rate)
+            || self.production.refresh_min_seconds < 0.0
+        {
             return bad("production.unit_rate must name an entry of production.refresh_rates");
         }
-        if self.effects.fps <= 0.0 || self.effects.burning_below <= 0.0 || self.effects.flame_seconds <= 0.0 || self.effects.smoke_seconds <= 0.0 {
+        if self.effects.fps <= 0.0
+            || self.effects.burning_below <= 0.0
+            || self.effects.flame_seconds <= 0.0
+            || self.effects.smoke_seconds <= 0.0
+        {
             return bad("effects need positive burning_below, flame_seconds and smoke_seconds");
         }
-        if self.sky.extent_tiles == 0 || self.sky.layers.iter().any(|l| !(0.0..=1.0).contains(&l.opacity) || l.tile < 16 || l.tile > 2048 || l.octaves == 0 || l.scale <= 0.0) {
-            return bad("sky layers need a tile of 16..2048, octaves, a positive scale and opacity 0.0..1.0");
+        if self.sky.extent_tiles == 0
+            || self.sky.layers.iter().any(|l| {
+                !(0.0..=1.0).contains(&l.opacity)
+                    || l.tile < 16
+                    || l.tile > 2048
+                    || l.octaves == 0
+                    || l.scale <= 0.0
+            })
+        {
+            return bad(
+                "sky layers need a tile of 16..2048, octaves, a positive scale and opacity 0.0..1.0",
+            );
         }
         if self.sounds.footsteps.per_cycle == 0 {
             return bad("sounds.footsteps.per_cycle must be positive");
         }
         let [least, most] = self.sounds.ambient.sky_seconds;
         if least <= 0.0 || most < least || self.sounds.attenuation.reference_zoom <= 0.0 {
-            return bad("sounds.ambient.sky_seconds and attenuation.reference_zoom must be positive, least first");
+            return bad(
+                "sounds.ambient.sky_seconds and attenuation.reference_zoom must be positive, least first",
+            );
         }
         Ok(())
     }
@@ -1612,7 +1682,9 @@ impl Config {
 
     /// Whether a type flag list contains any of the configured names.
     pub fn has_any(flags: &[String], type_flags: &[String]) -> bool {
-        type_flags.iter().any(|f| flags.iter().any(|n| n.eq_ignore_ascii_case(f)))
+        type_flags
+            .iter()
+            .any(|f| flags.iter().any(|n| n.eq_ignore_ascii_case(f)))
     }
 }
 
@@ -1632,22 +1704,52 @@ mod tests {
         assert_eq!(c.sim.tick_hz, 30);
         assert_eq!(c.ticks(4.0), 120);
         assert_eq!(c.bridges.pieces.len(), 8);
-        assert!(Config::has_any(&c.flags.walk_avoid, &["yuckwalk".to_string()]));
-        assert_eq!(c.sounds.events.cue(EventKind::Fired).property.as_deref(), Some("fireSound"));
+        assert!(Config::has_any(
+            &c.flags.walk_avoid,
+            &["yuckwalk".to_string()]
+        ));
+        assert_eq!(
+            c.sounds.events.cue(EventKind::Fired).property.as_deref(),
+            Some("fireSound")
+        );
         assert!(c.sounds.events.cue(EventKind::Destroyed).file.is_some());
     }
 
     #[test]
     fn the_shipped_rules_draw_the_stun_shield_and_the_heal_and_graviton_spells() {
         let c = test_config();
-        assert_eq!(c.effects.stunned.as_ref().map(|f| f.kind.as_str()), Some("forcefield"));
-        let art = |spell: &str| c.spells.effects.get(spell).and_then(|e| e.effect.as_ref()).map(|f| f.kind.clone());
+        assert_eq!(
+            c.effects.stunned.as_ref().map(|f| f.kind.as_str()),
+            Some("forcefield")
+        );
+        let art = |spell: &str| {
+            c.spells
+                .effects
+                .get(spell)
+                .and_then(|e| e.effect.as_ref())
+                .map(|f| f.kind.clone())
+        };
         assert_eq!(art("bombheal").as_deref(), Some("healeffect"));
         assert_eq!(art("bombgraviton").as_deref(), Some("gravitationeffect"));
-        assert_eq!(c.effects.unit_lost.as_ref().map(|f| (f.kind.as_str(), f.label.as_str())), Some(("anim", "C")));
-        assert_eq!(c.effects.strikes.get("sunflyer").map(|f| (f.kind.as_str(), f.label.as_str())), Some(("sunflyerbomb", "B")));
+        assert_eq!(
+            c.effects
+                .unit_lost
+                .as_ref()
+                .map(|f| (f.kind.as_str(), f.label.as_str())),
+            Some(("anim", "C"))
+        );
+        assert_eq!(
+            c.effects
+                .strikes
+                .get("sunflyer")
+                .map(|f| (f.kind.as_str(), f.label.as_str())),
+            Some(("sunflyerbomb", "B"))
+        );
         let text = include_str!("../../../data/rules.toml");
-        let without = Config::parse(&text.replace("stunned = { type = \"forcefield\", label = \"A\" }\n", "")).unwrap();
+        let without = Config::parse(
+            &text.replace("stunned = { type = \"forcefield\", label = \"A\" }\n", ""),
+        )
+        .unwrap();
         assert!(without.effects.stunned.is_none(), "the shield is optional");
     }
 
@@ -1655,16 +1757,35 @@ mod tests {
     fn a_priest_floats_prays_and_casts_towards_the_way_he_faces() {
         use crate::unit::Dir8;
         let a = test_config().animation;
-        assert_eq!(a.pose(true, true, true, Dir8::N), Some(("J", false)), "floating wins over everything");
+        assert_eq!(
+            a.pose(true, true, true, Dir8::N),
+            Some(("J", false)),
+            "floating wins over everything"
+        );
         assert_eq!(a.pose(false, true, false, Dir8::E), Some(("K", false)));
         assert_eq!(a.pose(false, false, true, Dir8::E), Some(("M", true)));
         assert_eq!(a.pose(false, false, true, Dir8::SW), Some(("O", true)));
-        assert_eq!(a.pose(false, false, false, Dir8::S), None, "walking keeps its facing");
-        let v = a.villagers.as_ref().expect("the shipped rules have villagers");
+        assert_eq!(
+            a.pose(false, false, false, Dir8::S),
+            None,
+            "walking keeps its facing"
+        );
+        let v = a
+            .villagers
+            .as_ref()
+            .expect("the shipped rules have villagers");
         assert_eq!((v.kind.as_str(), v.per_temple), ("dude", 3));
         assert!(v.pause_seconds[0] <= v.pause_seconds[1]);
-        assert_eq!(a.growing.get("rainblocker").map(|g| (g.kind.as_str(), g.label.as_str())), Some(("growingrainblocker", "P")));
-        let earned = test_config().hud.earned.expect("the shipped rules show earnings");
+        assert_eq!(
+            a.growing
+                .get("rainblocker")
+                .map(|g| (g.kind.as_str(), g.label.as_str())),
+            Some(("growingrainblocker", "P"))
+        );
+        let earned = test_config()
+            .hud
+            .earned
+            .expect("the shipped rules show earnings");
         assert!(earned.seconds > 0.0 && earned.size > 0.0);
         let mut off = a.clone();
         off.poses = Poses::default();

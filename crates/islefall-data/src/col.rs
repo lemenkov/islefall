@@ -80,6 +80,9 @@ mod tests {
 
     #[test]
     fn rejects_wrong_length() {
-        assert!(matches!(Palette::parse(&[0; 100]), Err(ColError::BadLength(100))));
+        assert!(matches!(
+            Palette::parse(&[0; 100]),
+            Err(ColError::BadLength(100))
+        ));
     }
 }

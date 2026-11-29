@@ -57,7 +57,12 @@ pub fn frames(def: &TypeDef, mask: u8, condition: Condition) -> Vec<usize> {
         Condition::Hard => n == 20,
     };
     let l = label(mask);
-    def.frames.iter().enumerate().filter(|(_, f)| f.animation.eq_ignore_ascii_case(l) && want(f.number)).map(|(i, _)| i).collect()
+    def.frames
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.animation.eq_ignore_ascii_case(l) && want(f.number))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 #[cfg(test)]
@@ -88,6 +93,9 @@ mod tests {
             }
         }
         assert_eq!(frames(def, EAST | WEST, Condition::Normal).len(), 2);
-        assert_eq!(frames(def, NORTH | EAST | SOUTH | WEST, Condition::Hard).len(), 1);
+        assert_eq!(
+            frames(def, NORTH | EAST | SOUTH | WEST, Condition::Hard).len(),
+            1
+        );
     }
 }

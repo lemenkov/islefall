@@ -109,7 +109,13 @@ impl Piece {
 /// frames numbered 0, in theme order.
 pub fn core_frames(def: &TypeDef, theme: Theme) -> Vec<usize> {
     let label = Piece::Filled.label();
-    let all: Vec<usize> = def.frames.iter().enumerate().filter(|(_, f)| f.animation.eq_ignore_ascii_case(label) && f.number == 0).map(|(i, _)| i).collect();
+    let all: Vec<usize> = def
+        .frames
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.animation.eq_ignore_ascii_case(label) && f.number == 0)
+        .map(|(i, _)| i)
+        .collect();
     let per = all.len() / Theme::ALL.len();
     if per == 0 {
         return Vec::new();
@@ -157,7 +163,10 @@ mod tests {
                     Theme::Wind => "wi",
                     Theme::Rain => "ra",
                 };
-                assert!(file.starts_with(expected), "{theme:?} {piece:?} uses {file}");
+                assert!(
+                    file.starts_with(expected),
+                    "{theme:?} {piece:?} uses {file}"
+                );
             }
         }
         assert_eq!(frames(isle, Theme::Sun, Piece::Filled).len(), 6);

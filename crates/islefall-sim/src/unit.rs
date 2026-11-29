@@ -26,7 +26,16 @@ pub enum Dir8 {
 }
 
 impl Dir8 {
-    pub const ALL: [Dir8; 8] = [Dir8::N, Dir8::NE, Dir8::E, Dir8::SE, Dir8::S, Dir8::SW, Dir8::W, Dir8::NW];
+    pub const ALL: [Dir8; 8] = [
+        Dir8::N,
+        Dir8::NE,
+        Dir8::E,
+        Dir8::SE,
+        Dir8::S,
+        Dir8::SW,
+        Dir8::W,
+        Dir8::NW,
+    ];
 
     /// Animation label of this facing in a walker type (`A`..`H`).
     pub fn animation(self) -> &'static str {
@@ -67,7 +76,10 @@ pub struct Pos {
 impl Pos {
     /// Centre of a cell, with `sub` fixed-point steps per cell.
     pub const fn cell_centre(cell: Cell, sub: i32) -> Pos {
-        Pos { x: cell.x * sub + sub / 2, y: cell.y * sub + sub / 2 }
+        Pos {
+            x: cell.x * sub + sub / 2,
+            y: cell.y * sub + sub / 2,
+        }
     }
 
     pub const fn cell(self, sub: i32) -> Cell {
@@ -85,13 +97,24 @@ impl Pos {
 pub enum Task {
     Idle,
     /// Carry crystals from `geyser` to `temple` until the geyser is empty.
-    Harvest { geyser: usize, temple: usize, carrying: i32, work: u32 },
+    Harvest {
+        geyser: usize,
+        temple: usize,
+        carrying: i32,
+        work: u32,
+    },
     /// Walk to a stunned enemy priest and pick him up.
-    Capture { priest: usize },
+    Capture {
+        priest: usize,
+    },
     /// Carry the held priest to the centre of `altar` and sacrifice him.
-    Sacrifice { altar: usize },
+    Sacrifice {
+        altar: usize,
+    },
     /// Walk to an Obelisk and learn its Spell.
-    Read { obelisk: usize },
+    Read {
+        obelisk: usize,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +178,41 @@ pub struct Unit {
 
 impl Unit {
     pub fn new(kind: impl Into<String>, cell: Cell, speed: i32, subcell: i32) -> Unit {
-        Unit { kind: kind.into(), pos: Pos::cell_centre(cell, subcell), facing: Dir8::S, path: VecDeque::new(), speed, subcell, alive: true, task: Task::Idle, owner: 0, hp: 1, max_hp: 1, threat: 0, is_priest: false, is_transport: false, stunned: false, floating: false, carrying: None, carried_by: None, is_air: false, is_flyer: false, base: None, life: 0, returning: false, strike: 0, range: 0, delay: 1, cooldown: 0, spell: None, casting: 0, praying: 0, paralysed: 0, invisible: 0, waited: 0 }
+        Unit {
+            kind: kind.into(),
+            pos: Pos::cell_centre(cell, subcell),
+            facing: Dir8::S,
+            path: VecDeque::new(),
+            speed,
+            subcell,
+            alive: true,
+            task: Task::Idle,
+            owner: 0,
+            hp: 1,
+            max_hp: 1,
+            threat: 0,
+            is_priest: false,
+            is_transport: false,
+            stunned: false,
+            floating: false,
+            carrying: None,
+            carried_by: None,
+            is_air: false,
+            is_flyer: false,
+            base: None,
+            life: 0,
+            returning: false,
+            strike: 0,
+            range: 0,
+            delay: 1,
+            cooldown: 0,
+            spell: None,
+            casting: 0,
+            praying: 0,
+            paralysed: 0,
+            invisible: 0,
+            waited: 0,
+        }
     }
 
     /// The cell the unit stands in.
@@ -195,7 +252,11 @@ impl Unit {
 
     /// Whether the unit would move this tick at all.
     pub fn can_step(&self) -> bool {
-        self.alive && !self.stunned && self.carried_by.is_none() && !self.held() && !self.path.is_empty()
+        self.alive
+            && !self.stunned
+            && self.carried_by.is_none()
+            && !self.held()
+            && !self.path.is_empty()
     }
 
     /// Where this tick's step would land, without taking it.
@@ -209,7 +270,10 @@ impl Unit {
         if dist <= self.speed as i64 {
             return Some(t);
         }
-        Some(Pos { x: self.pos.x + (dx * self.speed as i64 / dist) as i32, y: self.pos.y + (dy * self.speed as i64 / dist) as i32 })
+        Some(Pos {
+            x: self.pos.x + (dx * self.speed as i64 / dist) as i32,
+            y: self.pos.y + (dy * self.speed as i64 / dist) as i32,
+        })
     }
 
     pub fn step(&mut self) {

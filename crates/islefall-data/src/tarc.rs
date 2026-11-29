@@ -68,7 +68,10 @@ impl Entry {
 
     /// Lowercase extension without the dot, e.g. `type`.
     pub fn extension(&self) -> String {
-        self.basename().rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+        self.basename()
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default()
     }
 }
 
@@ -100,7 +103,9 @@ impl Archive {
         let names_off = u32_at(&data, 0x20, "name table offset")? as usize;
         let names_len = u32_at(&data, 0x24, "name table length")? as usize;
         let data_off = u32_at(&data, 0x28, "data offset")? as usize;
-        let names_end = names_off.checked_add(names_len).filter(|&e| e <= data.len());
+        let names_end = names_off
+            .checked_add(names_len)
+            .filter(|&e| e <= data.len());
         let Some(names_end) = names_end else {
             return Err(TarcError::Truncated { what: "name table" });
         };
@@ -118,16 +123,27 @@ impl Archive {
             let offset = u32_at(&data, p, "entry offset")? as usize;
             let size = u32_at(&data, p + 4, "entry size")? as usize;
             p += 8;
-            let name_end = data[p..names_end].iter().take(MAX_NAME).position(|&b| b == 0).map(|n| p + n).ok_or_else(bad)?;
+            let name_end = data[p..names_end]
+                .iter()
+                .take(MAX_NAME)
+                .position(|&b| b == 0)
+                .map(|n| p + n)
+                .ok_or_else(bad)?;
             let name = String::from_utf8_lossy(&data[p..name_end]).into_owned();
             p = name_end + 1;
-            let end = data_off.checked_add(offset).and_then(|s| s.checked_add(size));
+            let end = data_off
+                .checked_add(offset)
+                .and_then(|s| s.checked_add(size));
             if end.is_none_or(|e| e > data.len()) {
                 return Err(TarcError::EntryOutOfFile { entry: i });
             }
             entries.push(Entry { name, offset, size });
         }
-        Ok(Archive { data, data_off, entries })
+        Ok(Archive {
+            data,
+            data_off,
+            entries,
+        })
     }
 
     pub fn entries(&self) -> &[Entry] {
@@ -136,7 +152,9 @@ impl Archive {
 
     /// Find an entry by base name, case-insensitively.
     pub fn find(&self, basename: &str) -> Option<usize> {
-        self.entries.iter().position(|e| e.basename().eq_ignore_ascii_case(basename))
+        self.entries
+            .iter()
+            .position(|e| e.basename().eq_ignore_ascii_case(basename))
     }
 
     /// Decoded contents of entry `index`.
@@ -165,7 +183,12 @@ pub fn encode(files: &[(&str, &[u8])]) -> Vec<u8> {
         names.extend_from_slice(&(content.len() as u32).to_le_bytes());
         names.extend_from_slice(name.as_bytes());
         names.push(0);
-        data.extend(content.iter().enumerate().map(|(i, &b)| b ^ KEY[i % KEY.len()]));
+        data.extend(
+            content
+                .iter()
+                .enumerate()
+                .map(|(i, &b)| b ^ KEY[i % KEY.len()]),
+        );
     }
     let mut out = vec![0u8; 0x2c];
     out[..MAGIC.len()].copy_from_slice(MAGIC);
@@ -185,7 +208,10 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let bytes = encode(&[("\\d\\bird.type", b"typename Bird\n"), ("\\d\\help.english", b"[A]\nhello")]);
+        let bytes = encode(&[
+            ("\\d\\bird.type", b"typename Bird\n"),
+            ("\\d\\help.english", b"[A]\nhello"),
+        ]);
         let a = Archive::parse(bytes).unwrap();
         assert_eq!(a.entries().len(), 2);
         assert_eq!(a.entries()[0].basename(), "bird.type");
@@ -198,7 +224,10 @@ mod tests {
 
     #[test]
     fn rejects_bad_magic() {
-        assert!(matches!(Archive::parse(b"nope".to_vec()), Err(TarcError::BadMagic)));
+        assert!(matches!(
+            Archive::parse(b"nope".to_vec()),
+            Err(TarcError::BadMagic)
+        ));
     }
 
     #[test]
@@ -206,7 +235,10 @@ mod tests {
         let mut bytes = encode(&[("a.type", b"x")]);
         let names_off = u32::from_le_bytes(bytes[0x20..0x24].try_into().unwrap()) as usize;
         bytes[names_off + 4..names_off + 8].copy_from_slice(&1000u32.to_le_bytes());
-        assert!(matches!(Archive::parse(bytes), Err(TarcError::EntryOutOfFile { entry: 0 })));
+        assert!(matches!(
+            Archive::parse(bytes),
+            Err(TarcError::EntryOutOfFile { entry: 0 })
+        ));
     }
 
     #[test]
@@ -217,7 +249,11 @@ mod tests {
         };
         let a = Archive::load(format!("{dir}/netstorm.tarc")).expect("load netstorm.tarc");
         assert_eq!(a.entries().len(), 246);
-        let types = a.entries().iter().filter(|e| e.extension() == "type").count();
+        let types = a
+            .entries()
+            .iter()
+            .filter(|e| e.extension() == "type")
+            .count();
         assert_eq!(types, 124);
         let i = a.find("bird.type").expect("bird.type present");
         assert!(a.read_text(i).starts_with("typename Bird"));

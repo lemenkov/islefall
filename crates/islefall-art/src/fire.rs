@@ -10,7 +10,12 @@ use noise::{NoiseFn, Perlin};
 
 use crate::{Picture, shade};
 
-const BAYER: [[f64; 4]; 4] = [[0.0, 8.0, 2.0, 10.0], [12.0, 4.0, 14.0, 6.0], [3.0, 11.0, 1.0, 9.0], [15.0, 7.0, 13.0, 5.0]];
+const BAYER: [[f64; 4]; 4] = [
+    [0.0, 8.0, 2.0, 10.0],
+    [12.0, 4.0, 14.0, 6.0],
+    [3.0, 11.0, 1.0, 9.0],
+    [15.0, 7.0, 13.0, 5.0],
+];
 
 /// Whether a pixel of a thinning cloud of the given density (0..1) is there.
 fn dithered(density: f64, x: u32, y: u32) -> bool {
@@ -20,14 +25,18 @@ fn dithered(density: f64, x: u32, y: u32) -> bool {
 /// The pictures of a run side by side with `gap` clear pixels between
 /// them, the way an atlas wants them.
 pub fn strip(frames: &[Picture], gap: u32) -> Picture {
-    let (w, h) = frames.first().map(|f| (f.width, f.height)).unwrap_or((1, 1));
+    let (w, h) = frames
+        .first()
+        .map(|f| (f.width, f.height))
+        .unwrap_or((1, 1));
     let n = frames.len().max(1) as u32;
     let mut out = Picture::new(w * n + gap * (n - 1), h);
     for (k, f) in frames.iter().enumerate() {
         for y in 0..h {
             let from = (y * w * 4) as usize;
             let to = ((y * out.width + k as u32 * (w + gap)) * 4) as usize;
-            out.rgba[to..to + (w * 4) as usize].copy_from_slice(&f.rgba[from..from + (w * 4) as usize]);
+            out.rgba[to..to + (w * 4) as usize]
+                .copy_from_slice(&f.rgba[from..from + (w * 4) as usize]);
         }
     }
     out
@@ -50,12 +59,27 @@ pub struct Flame {
     pub climb: f64,
 }
 
-pub const FIRE_RAMP: [[u8; 3]; 6] = [[92, 20, 12], [168, 40, 12], [228, 92, 16], [248, 156, 28], [252, 208, 60], [255, 240, 150]];
+pub const FIRE_RAMP: [[u8; 3]; 6] = [
+    [92, 20, 12],
+    [168, 40, 12],
+    [228, 92, 16],
+    [248, 156, 28],
+    [252, 208, 60],
+    [255, 240, 150],
+];
 pub const SMOKE_RAMP: [[u8; 3]; 4] = [[44, 42, 44], [76, 74, 76], [112, 110, 112], [152, 150, 152]];
 
 impl Default for Flame {
     fn default() -> Flame {
-        Flame { ramp: FIRE_RAMP.to_vec(), width: 12, height: 20, frames: 8, flicker: 0.9, lick: 0.35, climb: 1.5 }
+        Flame {
+            ramp: FIRE_RAMP.to_vec(),
+            width: 12,
+            height: 20,
+            frames: 8,
+            flicker: 0.9,
+            lick: 0.35,
+            climb: 1.5,
+        }
     }
 }
 
@@ -79,12 +103,19 @@ impl Flame {
                 for y in 0..h {
                     // 0 at the base, 1 at the tip.
                     let v = ((h - 1 - y) as f64 + 0.5) / h as f64;
-                    let sway = self.lick * v * v * lean.get([turn.cos() * 0.8, turn.sin() * 0.8, v * 1.5]) * 2.0;
+                    let sway = self.lick
+                        * v
+                        * v
+                        * lean.get([turn.cos() * 0.8, turn.sin() * 0.8, v * 1.5])
+                        * 2.0;
                     let half = (1.0 - v).powf(0.55) * 0.95 + 0.05;
                     for x in 0..w {
                         let u = ((x as f64 + 0.5) - w as f64 / 2.0) / (w as f64 / 2.0) - sway;
                         let body = (1.0 - (u / half).powi(2)) * (1.0 - v.powf(1.6));
-                        let heat = body - self.flicker * (0.15 + v) * (0.5 + field(x as f64, y as f64)).clamp(0.0, 1.0);
+                        let heat = body
+                            - self.flicker
+                                * (0.15 + v)
+                                * (0.5 + field(x as f64, y as f64)).clamp(0.0, 1.0);
                         if heat > 0.06 {
                             pic.put(x, y, shade(&self.ramp, (heat - 0.06) * 1.25, x, y));
                         }
@@ -108,7 +139,11 @@ pub struct Smoke {
 
 impl Default for Smoke {
     fn default() -> Smoke {
-        Smoke { ramp: SMOKE_RAMP.to_vec(), size: 16, frames: 10 }
+        Smoke {
+            ramp: SMOKE_RAMP.to_vec(),
+            size: 16,
+            frames: 10,
+        }
     }
 }
 
@@ -124,7 +159,10 @@ impl Smoke {
                 let density = (1.0 - t * t) * 1.3;
                 for y in 0..s {
                     for x in 0..s {
-                        let (u, v) = (((x as f64 + 0.5) / s as f64 - 0.5) * 2.0, ((y as f64 + 0.5) / s as f64 - 0.5) * 2.0);
+                        let (u, v) = (
+                            ((x as f64 + 0.5) / s as f64 - 0.5) * 2.0,
+                            ((y as f64 + 0.5) / s as f64 - 0.5) * 2.0,
+                        );
                         let lump = billow.get([x as f64 * 0.3, y as f64 * 0.3, t * 1.5]);
                         let edge = radius * (0.8 + 0.4 * lump);
                         let d = (u * u + v * v).sqrt();
@@ -154,7 +192,13 @@ pub struct Blast {
 
 impl Default for Blast {
     fn default() -> Blast {
-        Blast { fire: FIRE_RAMP.to_vec(), smoke: SMOKE_RAMP.to_vec(), size: 64, frames: 16, sparks: 14 }
+        Blast {
+            fire: FIRE_RAMP.to_vec(),
+            smoke: SMOKE_RAMP.to_vec(),
+            size: 64,
+            frames: 16,
+            sparks: 14,
+        }
     }
 }
 
@@ -197,7 +241,8 @@ impl Blast {
                         }
                         let inward = 1.0 - d / edge;
                         // The fire holds in the middle and in the lumps; the rest is smoke.
-                        let heat = fire * (0.55 + 1.0 * inward + 0.45 * lump) - t * 0.45 * (0.5 + fine);
+                        let heat =
+                            fire * (0.55 + 1.0 * inward + 0.45 * lump) - t * 0.45 * (0.5 + fine);
                         if heat > 0.12 {
                             pic.put(x, y, shade(&self.fire, (heat - 0.12) * 1.1, x, y));
                         } else if dithered(smoke * (0.55 + 0.6 * inward), x, y) {
@@ -215,8 +260,15 @@ impl Blast {
                     }
                     let out = reach * (1.0 - (1.0 - t / life).powi(2));
                     // Sparks fall as they fly.
-                    let (px, py) = (c + angle.cos() * out, c + angle.sin() * out * 0.8 + t * t * s as f64 * 0.1);
-                    let hot = self.fire.len().saturating_sub(if t / life < 0.5 { 1 } else { 3 }).min(self.fire.len().saturating_sub(1));
+                    let (px, py) = (
+                        c + angle.cos() * out,
+                        c + angle.sin() * out * 0.8 + t * t * s as f64 * 0.1,
+                    );
+                    let hot = self
+                        .fire
+                        .len()
+                        .saturating_sub(if t / life < 0.5 { 1 } else { 3 })
+                        .min(self.fire.len().saturating_sub(1));
                     if let Some(&colour) = self.fire.get(hot) {
                         pic.put(px as u32, py as u32, colour);
                         if t / life < 0.35 {
@@ -256,7 +308,10 @@ mod tests {
         let count = |p: &Picture| p.rgba.chunks(4).filter(|c| c[3] > 0).count();
         let smoke = Smoke::default().frames(1);
         let thickest = smoke.iter().map(count).max().unwrap();
-        assert!(thickest > count(smoke.last().unwrap()) * 2, "the puff thins out");
+        assert!(
+            thickest > count(smoke.last().unwrap()) * 2,
+            "the puff thins out"
+        );
         let blast = Blast::default().frames(1);
         let peak = blast.iter().map(count).max().unwrap();
         assert!(count(&blast[0]) < peak / 4, "it starts small");
@@ -269,7 +324,11 @@ mod tests {
         for pic in blast.frames(5) {
             for c in pic.rgba.chunks(4) {
                 assert!(c[3] == 0 || c[3] == 255);
-                assert!(c[3] == 0 || blast.fire.contains(&[c[0], c[1], c[2]]) || blast.smoke.contains(&[c[0], c[1], c[2]]));
+                assert!(
+                    c[3] == 0
+                        || blast.fire.contains(&[c[0], c[1], c[2]])
+                        || blast.smoke.contains(&[c[0], c[1], c[2]])
+                );
             }
         }
     }
@@ -278,7 +337,13 @@ mod tests {
     fn a_strip_lays_the_frames_side_by_side() {
         let frames = Flame::default().frames(2);
         let sheet = strip(&frames, 0);
-        assert_eq!((sheet.width, sheet.height), (frames[0].width * frames.len() as u32, frames[0].height));
-        assert_eq!(&sheet.rgba[..(frames[0].width * 4) as usize], &frames[0].rgba[..(frames[0].width * 4) as usize]);
+        assert_eq!(
+            (sheet.width, sheet.height),
+            (frames[0].width * frames.len() as u32, frames[0].height)
+        );
+        assert_eq!(
+            &sheet.rgba[..(frames[0].width * 4) as usize],
+            &frames[0].rgba[..(frames[0].width * 4) as usize]
+        );
     }
 }

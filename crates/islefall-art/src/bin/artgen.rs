@@ -94,14 +94,36 @@ fn write_png(pic: &Picture, path: &PathBuf) -> Result<(), Box<dyn std::error::Er
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
-        Command::Underside { width, seed, unlit, out } => {
-            let rock = Rock { lit: !unlit, ..Rock::default() };
+        Command::Underside {
+            width,
+            seed,
+            unlit,
+            out,
+        } => {
+            let rock = Rock {
+                lit: !unlit,
+                ..Rock::default()
+            };
             write_png(&rock.underside(width.max(1), seed), &out)
         }
-        Command::Islet { width, height, seed, out } => {
+        Command::Islet {
+            width,
+            height,
+            seed,
+            out,
+        } => {
             let islet = Islet {
-                ground: Ground { ramp: vec![[52, 78, 30], [70, 102, 38], [88, 126, 48], [110, 150, 60]], ..Ground::default() },
-                rock: Rock { windows_per_100px: 0.0, lit: false, depth_min: 20, depth_max: 38, ..Rock::default() },
+                ground: Ground {
+                    ramp: vec![[52, 78, 30], [70, 102, 38], [88, 126, 48], [110, 150, 60]],
+                    ..Ground::default()
+                },
+                rock: Rock {
+                    windows_per_100px: 0.0,
+                    lit: false,
+                    depth_min: 20,
+                    depth_max: 38,
+                    ..Rock::default()
+                },
                 light: [120, 170, 240],
                 dark: [50, 80, 140],
                 width,
@@ -124,10 +146,54 @@ fn main() -> ExitCode {
             }
             write_png(&both, &out)
         }
-        Command::Flame { width, height, seed, out } => write_png(&strip(&Flame { width, height, ..Flame::default() }.frames(seed), 0), &out),
-        Command::Smoke { size, seed, out } => write_png(&strip(&Smoke { size, ..Smoke::default() }.frames(seed), 0), &out),
-        Command::Blast { size, seed, out } => write_png(&strip(&Blast { size, ..Blast::default() }.frames(seed), 0), &out),
-        Command::Ground { width, height, seed, out } => write_png(&Ground::default().surface(width.max(1), height.max(1), seed, |_, _| true), &out),
+        Command::Flame {
+            width,
+            height,
+            seed,
+            out,
+        } => write_png(
+            &strip(
+                &Flame {
+                    width,
+                    height,
+                    ..Flame::default()
+                }
+                .frames(seed),
+                0,
+            ),
+            &out,
+        ),
+        Command::Smoke { size, seed, out } => write_png(
+            &strip(
+                &Smoke {
+                    size,
+                    ..Smoke::default()
+                }
+                .frames(seed),
+                0,
+            ),
+            &out,
+        ),
+        Command::Blast { size, seed, out } => write_png(
+            &strip(
+                &Blast {
+                    size,
+                    ..Blast::default()
+                }
+                .frames(seed),
+                0,
+            ),
+            &out,
+        ),
+        Command::Ground {
+            width,
+            height,
+            seed,
+            out,
+        } => write_png(
+            &Ground::default().surface(width.max(1), height.max(1), seed, |_, _| true),
+            &out,
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

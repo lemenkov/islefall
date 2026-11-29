@@ -3,9 +3,9 @@
 
 //! The whole simulated state and its fixed-rate tick.
 
-use serde::{Deserialize, Serialize};
 use rand::{RngExt as _, SeedableRng};
 use rand_pcg::Pcg32;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use islefall_data::isle::Theme;
@@ -78,14 +78,22 @@ impl FenceLine {
     /// Whether the straight line from `a` to `b` crosses the barrier
     /// between the posts (touching an end counts).
     pub fn crossed_by(&self, a: Cell, b: Cell) -> bool {
-        let (ax, ay, bx, by) = (a.x as f64 + 0.5, a.y as f64 + 0.5, b.x as f64 + 0.5, b.y as f64 + 0.5);
+        let (ax, ay, bx, by) = (
+            a.x as f64 + 0.5,
+            a.y as f64 + 0.5,
+            b.x as f64 + 0.5,
+            b.y as f64 + 0.5,
+        );
         if self.from.y == self.to.y {
             let y0 = self.from.y as f64 + 0.5;
             if (ay - y0) * (by - y0) > 0.0 || ay == by {
                 return false;
             }
             let x = ax + (bx - ax) * (y0 - ay) / (by - ay);
-            let (x1, x2) = (self.from.x.min(self.to.x) as f64 + 0.5, self.from.x.max(self.to.x) as f64 + 0.5);
+            let (x1, x2) = (
+                self.from.x.min(self.to.x) as f64 + 0.5,
+                self.from.x.max(self.to.x) as f64 + 0.5,
+            );
             (x1..=x2).contains(&x)
         } else {
             let x0 = self.from.x as f64 + 0.5;
@@ -93,7 +101,10 @@ impl FenceLine {
                 return false;
             }
             let y = ay + (by - ay) * (x0 - ax) / (bx - ax);
-            let (y1, y2) = (self.from.y.min(self.to.y) as f64 + 0.5, self.from.y.max(self.to.y) as f64 + 0.5);
+            let (y1, y2) = (
+                self.from.y.min(self.to.y) as f64 + 0.5,
+                self.from.y.max(self.to.y) as f64 + 0.5,
+            );
             (y1..=y2).contains(&y)
         }
     }
@@ -131,7 +142,11 @@ pub enum DropError {
     NotOwnGround,
     /// Not enough Energy of the right kind reaches the site.
     #[error("needs {} {:?} and {} any Energy here; {themed} {:?} and {any} other reach the site", .need.themed, .need.theme, .need.any, .need.theme)]
-    NotEnoughEnergy { need: crate::rules::EnergyNeed, themed: u8, any: u8 },
+    NotEnoughEnergy {
+        need: crate::rules::EnergyNeed,
+        themed: u8,
+        any: u8,
+    },
     /// The type is not in production at any of the owner's Workshops.
     #[error("not in production at any Workshop")]
     NotInProduction,
@@ -346,7 +361,11 @@ impl World {
     pub fn new(cfg: Config) -> World {
         let players = cfg.sim.max_players;
         let dice = Pcg32::seed_from_u64(cfg.combat.dice_seed);
-        let queue = PieceQueue::from_defs(&cfg.bridges.pieces, cfg.bridges.piece_slots, cfg.bridges.queue_seed);
+        let queue = PieceQueue::from_defs(
+            &cfg.bridges.pieces,
+            cfg.bridges.piece_slots,
+            cfg.bridges.queue_seed,
+        );
         World {
             cfg,
             tick: 0,
@@ -447,7 +466,11 @@ impl World {
     /// Owners whose Temple or Outpost stands on island `i`: the manual says
     /// nothing may be built on an island holding an enemy's.
     fn wardens_of(&self, i: usize) -> BTreeSet<u8> {
-        self.structures.iter().filter(|s| (s.is_temple || s.is_outpost) && self.island_at(s.centre()) == Some(i)).map(|s| s.owner).collect()
+        self.structures
+            .iter()
+            .filter(|s| (s.is_temple || s.is_outpost) && self.island_at(s.centre()) == Some(i))
+            .map(|s| s.owner)
+            .collect()
     }
 
     /// Whether `owner` may build on island `i`: their own, or a neutral one
@@ -477,7 +500,9 @@ impl World {
 
     /// The theme of the natural island under `cell`, Sun in the sky.
     pub fn island_theme_at(&self, cell: Cell) -> Theme {
-        self.island_at(cell).and_then(|i| self.island_themes.get(i).copied()).unwrap_or(Theme::Sun)
+        self.island_at(cell)
+            .and_then(|i| self.island_themes.get(i).copied())
+            .unwrap_or(Theme::Sun)
     }
 
     /// Add a natural island with its owner.
@@ -496,7 +521,9 @@ impl World {
 
     /// Whether `cell` is a natural island's edge cell (not a platform).
     pub fn is_rim(&self, cell: Cell) -> bool {
-        self.islands.iter().any(|i| i.contains(cell) && i.piece_at(cell) != Some(islefall_data::isle::Piece::Filled))
+        self.islands.iter().any(|i| {
+            i.contains(cell) && i.piece_at(cell) != Some(islefall_data::isle::Piece::Filled)
+        })
     }
 
     pub fn is_bridge(&self, cell: Cell) -> bool {
@@ -527,7 +554,11 @@ impl World {
             return None;
         }
         // The edge of an island is for getting on and off it.
-        let mut cost = if self.is_rim(cell) { self.cfg.walking.rim_cost.max(1) } else { 1 };
+        let mut cost = if self.is_rim(cell) {
+            self.cfg.walking.rim_cost.max(1)
+        } else {
+            1
+        };
         for s in self.structures.iter().filter(|s| s.covers(cell)) {
             match s.walk {
                 Walk::Blocked => return None,
@@ -547,7 +578,12 @@ impl World {
         if !self.cfg.walking.units_block {
             return None;
         }
-        self.units.iter().position(|u| u.alive && !u.is_air && u.carried_by.is_none() && !u.is_moving() && u.cell() == cell).filter(|&i| Some(i) != except)
+        self.units
+            .iter()
+            .position(|u| {
+                u.alive && !u.is_air && u.carried_by.is_none() && !u.is_moving() && u.cell() == cell
+            })
+            .filter(|&i| Some(i) != except)
     }
 
     /// Path cost with standing units in the way, for going round them.
@@ -564,7 +600,9 @@ impl World {
     fn walk(&mut self) {
         let wait = self.cfg.ticks(self.cfg.walking.wait_seconds);
         for i in 0..self.units.len() {
-            let Some(next) = self.units[i].peek() else { continue };
+            let Some(next) = self.units[i].peek() else {
+                continue;
+            };
             let u = &self.units[i];
             let (from, into) = (u.cell(), next.cell(u.subcell));
             if !u.is_air && into != from && !self.is_walkable(into) {
@@ -585,12 +623,15 @@ impl World {
             }
             self.units[i].waited = 0;
             let sub = self.subcell();
-            let Some(goal) = self.units[i].path.back().map(|p| p.cell(sub)) else { continue };
+            let Some(goal) = self.units[i].path.back().map(|p| p.cell(sub)) else {
+                continue;
+            };
             if self.standing_on(goal, Some(i)).is_some() {
                 // Someone stands where this unit was going: stop here, and a
                 // task will look for another cell to go to.
                 self.units[i].path.clear();
-            } else if let Some(path) = find_path_costed(from, goal, |c| self.walk_cost_round(c, i)) {
+            } else if let Some(path) = find_path_costed(from, goal, |c| self.walk_cost_round(c, i))
+            {
                 self.units[i].path = path.into_iter().map(|c| Pos::cell_centre(c, sub)).collect();
             }
         }
@@ -610,7 +651,10 @@ impl World {
     /// A bridge cell may be placed on empty sky next to existing ground.
     /// Diagonal neighbours do not count: bridges connect orthogonally.
     pub fn can_place_bridge(&self, cell: Cell) -> bool {
-        !self.is_ground(cell) && [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| self.is_ground(cell.offset(dx, dy)))
+        !self.is_ground(cell)
+            && [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                .iter()
+                .any(|&(dx, dy)| self.is_ground(cell.offset(dx, dy)))
     }
 
     pub fn place_bridge(&mut self, cell: Cell) -> bool {
@@ -631,7 +675,13 @@ impl World {
                 return Err(PieceError::NotSky(c));
             }
         }
-        let neighbours = || cells.iter().flat_map(|&c| [(0, -1), (1, 0), (0, 1), (-1, 0)].into_iter().map(move |(dx, dy)| c.offset(dx, dy)));
+        let neighbours = || {
+            cells.iter().flat_map(|&c| {
+                [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                    .into_iter()
+                    .map(move |(dx, dy)| c.offset(dx, dy))
+            })
+        };
         let attached = neighbours().any(|n| self.attaches_to(n));
         if attached {
             return Ok(());
@@ -653,7 +703,12 @@ impl World {
     /// on one row or column within the type's range, and the cells
     /// strictly between them.
     pub fn fence_lines(&self) -> Vec<FenceLine> {
-        let posts: Vec<(usize, &Structure)> = self.structures.iter().enumerate().filter(|(_, s)| s.is_fence && s.complete()).collect();
+        let posts: Vec<(usize, &Structure)> = self
+            .structures
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.is_fence && s.complete())
+            .collect();
         let mut lines = Vec::new();
         for (a, (i, p)) in posts.iter().enumerate() {
             for (j, q) in posts.iter().skip(a + 1) {
@@ -662,17 +717,29 @@ impl World {
                 }
                 let (c, d) = (p.centre(), q.centre());
                 let reach = p.fence_range.min(q.fence_range);
-                let cells: Vec<Cell> = if c.y == d.y && (c.x - d.x).abs() <= reach && (c.x - d.x).abs() > 1 {
-                    let (x1, x2) = (c.x.min(d.x), c.x.max(d.x));
-                    (x1 + 1..x2).map(|x| Cell::new(x, c.y)).collect()
-                } else if c.x == d.x && (c.y - d.y).abs() <= reach && (c.y - d.y).abs() > 1 {
-                    let (y1, y2) = (c.y.min(d.y), c.y.max(d.y));
-                    (y1 + 1..y2).map(|y| Cell::new(c.x, y)).collect()
-                } else {
+                let cells: Vec<Cell> =
+                    if c.y == d.y && (c.x - d.x).abs() <= reach && (c.x - d.x).abs() > 1 {
+                        let (x1, x2) = (c.x.min(d.x), c.x.max(d.x));
+                        (x1 + 1..x2).map(|x| Cell::new(x, c.y)).collect()
+                    } else if c.x == d.x && (c.y - d.y).abs() <= reach && (c.y - d.y).abs() > 1 {
+                        let (y1, y2) = (c.y.min(d.y), c.y.max(d.y));
+                        (y1 + 1..y2).map(|y| Cell::new(c.x, y)).collect()
+                    } else {
+                        continue;
+                    };
+                let Some(&effect) = self.cfg.fences.effects.get(&p.kind) else {
                     continue;
                 };
-                let Some(&effect) = self.cfg.fences.effects.get(&p.kind) else { continue };
-                lines.push(FenceLine { kind: p.kind.clone(), owner: p.owner, posts: (*i, *j), from: c, to: d, cells, effect, hp_per_sec: p.fence_hp_per_sec });
+                lines.push(FenceLine {
+                    kind: p.kind.clone(),
+                    owner: p.owner,
+                    posts: (*i, *j),
+                    from: c,
+                    to: d,
+                    cells,
+                    effect,
+                    hp_per_sec: p.fence_hp_per_sec,
+                });
             }
         }
         lines
@@ -681,7 +748,12 @@ impl World {
     /// Whether a shot by `shooter` from `from` to `to` would cross an
     /// enemy's shield barrier.
     pub fn shielded(&self, shooter: u8, from: Cell, to: Cell, lines: &[FenceLine]) -> bool {
-        lines.iter().filter(|l| self.hostile(l.owner, shooter) && l.effect == crate::config::FenceEffect::Shield).any(|l| l.crossed_by(from, to))
+        lines
+            .iter()
+            .filter(|l| {
+                self.hostile(l.owner, shooter) && l.effect == crate::config::FenceEffect::Shield
+            })
+            .any(|l| l.crossed_by(from, to))
     }
 
     /// The barricades act: acid dissolves enemy walkers between its posts,
@@ -698,7 +770,10 @@ impl World {
                 continue;
             }
             let (at, owner) = (u.cell(), u.owner);
-            let hostile: Vec<&FenceLine> = lines.iter().filter(|l| self.hostile(l.owner, owner) && l.cells.contains(&at)).collect();
+            let hostile: Vec<&FenceLine> = lines
+                .iter()
+                .filter(|l| self.hostile(l.owner, owner) && l.cells.contains(&at))
+                .collect();
             for l in hostile {
                 match l.effect {
                     crate::config::FenceEffect::Dissolve => {
@@ -714,7 +789,9 @@ impl World {
 
     /// Whether a bridge-blocking structure (an Edge Farm) covers the cell.
     pub fn farmed(&self, cell: Cell) -> bool {
-        self.structures.iter().any(|s| s.blocks_bridges && s.covers(cell))
+        self.structures
+            .iter()
+            .any(|s| s.blocks_bridges && s.covers(cell))
     }
 
     pub fn place_piece(&mut self, cells: &[Cell]) -> Result<(), PieceError> {
@@ -740,7 +817,11 @@ impl World {
                 self.attaches_to(n) && self.ground_owner(n) == Some(owner)
             })
         });
-        if own { Ok(()) } else { Err(PieceError::NotOwnGround) }
+        if own {
+            Ok(())
+        } else {
+            Err(PieceError::NotOwnGround)
+        }
     }
 
     pub fn place_piece_for(&mut self, owner: u8, cells: &[Cell]) -> Result<(), PieceError> {
@@ -748,9 +829,18 @@ impl World {
     }
 
     /// Lay a piece, cracked if it had not hardened in the window yet.
-    pub fn place_piece_as(&mut self, owner: u8, cells: &[Cell], cracked: bool) -> Result<(), PieceError> {
+    pub fn place_piece_as(
+        &mut self,
+        owner: u8,
+        cells: &[Cell],
+        cracked: bool,
+    ) -> Result<(), PieceError> {
         self.can_place_piece_for(owner, cells)?;
-        let state = if cracked { BridgeState::Cracked } else { BridgeState::Normal };
+        let state = if cracked {
+            BridgeState::Cracked
+        } else {
+            BridgeState::Normal
+        };
         for &c in cells {
             self.bridges.insert(c, state);
             self.bridge_owners.insert(c, owner);
@@ -809,9 +899,10 @@ impl World {
     }
 
     fn touches_land_static(islands: &[IslandMap], platforms: &IslandMap, c: Cell) -> bool {
-        [(0, -1), (1, 0), (0, 1), (-1, 0)]
-            .iter()
-            .any(|&(dx, dy)| platforms.contains(c.offset(dx, dy)) || islands.iter().any(|i| i.contains(c.offset(dx, dy))))
+        [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| {
+            platforms.contains(c.offset(dx, dy))
+                || islands.iter().any(|i| i.contains(c.offset(dx, dy)))
+        })
     }
 
     /// Cells of ground connected, through ground, to a natural island.
@@ -840,9 +931,18 @@ impl World {
         self.cracking.retain(|c, _| !reached.contains(c));
         // What has just lost its support holds for a while, cracks, holds
         // again, and then falls section by section from the break outwards.
-        let mut fresh: BTreeSet<Cell> = self.bridges.keys().filter(|c| !reached.contains(c) && !self.doomed.contains_key(c)).copied().collect();
+        let mut fresh: BTreeSet<Cell> = self
+            .bridges
+            .keys()
+            .filter(|c| !reached.contains(c) && !self.doomed.contains_key(c))
+            .copied()
+            .collect();
         let b = &self.cfg.bridges;
-        let (hold, crumble, step) = (self.cfg.ticks(b.hold_seconds), self.cfg.ticks(b.crumble_seconds), self.cfg.ticks(b.section_seconds));
+        let (hold, crumble, step) = (
+            self.cfg.ticks(b.hold_seconds),
+            self.cfg.ticks(b.crumble_seconds),
+            self.cfg.ticks(b.section_seconds),
+        );
         let per_section = b.section_cells.max(1);
         while let Some(&start) = fresh.iter().next() {
             // One detached stretch of bridge.
@@ -859,9 +959,19 @@ impl World {
                 k += 1;
             }
             // The break is where the stretch comes nearest to standing ground.
-            let gap = |c: &Cell| reached.iter().map(|r| (r.x - c.x).abs() + (r.y - c.y).abs()).min().unwrap_or(0);
+            let gap = |c: &Cell| {
+                reached
+                    .iter()
+                    .map(|r| (r.x - c.x).abs() + (r.y - c.y).abs())
+                    .min()
+                    .unwrap_or(0)
+            };
             let nearest = part.iter().map(gap).min().unwrap_or(0);
-            let mut order: BTreeMap<Cell, u32> = part.iter().filter(|c| gap(c) == nearest).map(|c| (*c, 0)).collect();
+            let mut order: BTreeMap<Cell, u32> = part
+                .iter()
+                .filter(|c| gap(c) == nearest)
+                .map(|c| (*c, 0))
+                .collect();
             let mut queue: VecDeque<Cell> = order.keys().copied().collect();
             while let Some(c) = queue.pop_front() {
                 let d = order[&c];
@@ -879,7 +989,11 @@ impl World {
                 self.doomed.insert(c, hold + crumble + section * step);
             }
         }
-        let falling: Vec<Cell> = self.platforms.cells().filter(|c| !reached.contains(c)).collect();
+        let falling: Vec<Cell> = self
+            .platforms
+            .cells()
+            .filter(|c| !reached.contains(c))
+            .collect();
         if falling.is_empty() {
             return 0;
         }
@@ -1016,13 +1130,19 @@ impl World {
                 }
             }
             let touches_end = cells.iter().any(|&c| {
-                [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| self.is_open_end(c.offset(dx, dy)))
+                [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                    .iter()
+                    .any(|&(dx, dy)| self.is_open_end(c.offset(dx, dy)))
             });
             if !touches_end {
                 return Err(DropError::NotAtBridgeEnd);
             }
         } else if rules.creates_island && on_land != cells.len() {
-            let c = cells.iter().find(|&&c| !self.is_land(c)).copied().unwrap_or(cell);
+            let c = cells
+                .iter()
+                .find(|&&c| !self.is_land(c))
+                .copied()
+                .unwrap_or(cell);
             return Err(DropError::Straddling(c));
         }
         for &c in &cells {
@@ -1044,7 +1164,12 @@ impl World {
 
     /// Drop a structure of type `kind`. Sky under a `createsisland` type
     /// becomes platform ground.
-    pub fn drop_structure(&mut self, kind: &str, rules: &TypeRules, cell: Cell) -> Result<usize, DropError> {
+    pub fn drop_structure(
+        &mut self,
+        kind: &str,
+        rules: &TypeRules,
+        cell: Cell,
+    ) -> Result<usize, DropError> {
         self.drop_structure_for(0, kind, rules, cell)
     }
 
@@ -1075,20 +1200,31 @@ impl World {
 
     /// Whether `owner` has the Energy to place `rules` with its hotspot at `cell`.
     pub fn check_energy(&self, owner: u8, rules: &TypeRules, cell: Cell) -> Result<(), DropError> {
-        let Some(need) = rules.energy else { return Ok(()) };
+        let Some(need) = rules.energy else {
+            return Ok(());
+        };
         let probe = Structure::new("", cell, rules.foot_x, rules.foot_y, Walk::Free);
         let (themed, all) = self.energy_at(owner, probe.centre(), need.theme);
         let themed_ok = need.theme == Theme::Sun || themed >= need.themed;
         if themed_ok && all >= need.total() {
             Ok(())
         } else {
-            Err(DropError::NotEnoughEnergy { need, themed, any: all.saturating_sub(themed.min(need.themed)) })
+            Err(DropError::NotEnoughEnergy {
+                need,
+                themed,
+                any: all.saturating_sub(themed.min(need.themed)),
+            })
         }
     }
 
     /// Ownership for drops: on land, every footprint cell must be the owner's;
     /// in the sky, the touched open end must be the owner's.
-    pub fn check_ownership(&self, owner: u8, rules: &TypeRules, cell: Cell) -> Result<(), DropError> {
+    pub fn check_ownership(
+        &self,
+        owner: u8,
+        rules: &TypeRules,
+        cell: Cell,
+    ) -> Result<(), DropError> {
         let probe = Structure::new("", cell, rules.foot_x, rules.foot_y, Walk::Free);
         let cells: Vec<Cell> = probe.cells().collect();
         if cells.iter().any(|&c| self.is_land(c)) {
@@ -1096,7 +1232,11 @@ impl World {
                 Some(i) => self.may_build_on_island(owner, i),
                 None => self.ground_owner(c) == Some(owner),
             };
-            if cells.iter().all(|&c| allowed(c)) { Ok(()) } else { Err(DropError::NotOwnGround) }
+            if cells.iter().all(|&c| allowed(c)) {
+                Ok(())
+            } else {
+                Err(DropError::NotOwnGround)
+            }
         } else {
             let own_end = cells.iter().any(|&c| {
                 [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| {
@@ -1104,13 +1244,23 @@ impl World {
                     self.is_open_end(n) && self.bridge_owners.get(&n) == Some(&owner)
                 })
             });
-            if own_end { Ok(()) } else { Err(DropError::NotOwnGround) }
+            if own_end {
+                Ok(())
+            } else {
+                Err(DropError::NotOwnGround)
+            }
         }
     }
 
     /// Drop for a given owner. Geysers and map layout aside, the owner pays
     /// the cost, needs the Knowledge, and (for the local player) the Energy.
-    pub fn drop_structure_for(&mut self, owner: u8, kind: &str, rules: &TypeRules, cell: Cell) -> Result<usize, DropError> {
+    pub fn drop_structure_for(
+        &mut self,
+        owner: u8,
+        kind: &str,
+        rules: &TypeRules,
+        cell: Cell,
+    ) -> Result<usize, DropError> {
         self.can_drop(rules, cell)?;
         if self.energy_enforced {
             self.check_ownership(owner, rules, cell)?;
@@ -1129,7 +1279,10 @@ impl World {
         let slot = self.slot(owner);
         let price = if rules.is_geyser { 0 } else { rules.cost };
         if price > self.powers[slot] {
-            return Err(DropError::NotEnoughPower { cost: price, have: self.powers[slot] });
+            return Err(DropError::NotEnoughPower {
+                cost: price,
+                have: self.powers[slot],
+            });
         }
         self.powers[slot] -= price;
         self.start_refresh(owner, kind, rules);
@@ -1139,7 +1292,11 @@ impl World {
         s.is_fence = rules.is_fence;
         s.fence_range = rules.fence_range;
         s.fence_hp_per_sec = rules.fence_hp_per_sec;
-        s.stock = if rules.is_geyser && self.cfg.economy.geyser_stock_from_cost { rules.cost } else { 0 };
+        s.stock = if rules.is_geyser && self.cfg.economy.geyser_stock_from_cost {
+            rules.cost
+        } else {
+            0
+        };
         s.is_temple = rules.is_temple;
         s.is_outpost = rules.is_outpost;
         s.is_obelisk = rules.is_obelisk;
@@ -1156,25 +1313,40 @@ impl World {
         }
         // Rules built without the hook (tests, plain types) shoot at the ground.
         // A barricade post's range and damage belong to its barrier, not a gun.
-        let a = rules.air_attack.unwrap_or(AirAttack { air_range: 0, air_damage: 0, ground: true });
+        let a = rules.air_attack.unwrap_or(AirAttack {
+            air_range: 0,
+            air_damage: 0,
+            ground: true,
+        });
         if !rules.is_fence {
             let ground = a.ground && rules.range > 0 && rules.hp_per_sec > 0;
             if ground || a.air_range > 0 {
                 let burst = self.cfg.combat.bursts.get(&kind.to_lowercase()).cloned();
                 let continuous = burst.as_ref().is_some_and(|b| b.shots == 0);
                 let shots = burst.as_ref().map(|b| b.shots.max(1)).unwrap_or(1) as i32;
-                let (damage, air_damage, delay) = if let Some(b) = burst.as_ref().filter(|_| continuous) {
-                    // Without pause: a shot every interval, each the interval's worth of the rate.
-                    let per = |rate: i32| ((rate as f64 * b.interval_seconds).round() as i32).max(1);
-                    let air_rate = rules.air_attack.map(|x| x.air_damage).unwrap_or(0);
-                    (self.ranked(owner, rules, per(rules.hp_per_sec)), if air_rate > 0 { self.ranked(owner, rules, per(air_rate)) } else { 0 }, self.cfg.ticks(b.interval_seconds).max(1))
-                } else {
-                    (
-                        (self.ranked(owner, rules, rules.damage_per_shot) / shots).max(1),
-                        (self.ranked(owner, rules, rules.air_damage_per_shot) / shots).max(if a.air_range > 0 { 1 } else { 0 }),
-                        self.cfg.ticks(rules.delay_between_shots),
-                    )
-                };
+                let (damage, air_damage, delay) =
+                    if let Some(b) = burst.as_ref().filter(|_| continuous) {
+                        // Without pause: a shot every interval, each the interval's worth of the rate.
+                        let per =
+                            |rate: i32| ((rate as f64 * b.interval_seconds).round() as i32).max(1);
+                        let air_rate = rules.air_attack.map(|x| x.air_damage).unwrap_or(0);
+                        (
+                            self.ranked(owner, rules, per(rules.hp_per_sec)),
+                            if air_rate > 0 {
+                                self.ranked(owner, rules, per(air_rate))
+                            } else {
+                                0
+                            },
+                            self.cfg.ticks(b.interval_seconds).max(1),
+                        )
+                    } else {
+                        (
+                            (self.ranked(owner, rules, rules.damage_per_shot) / shots).max(1),
+                            (self.ranked(owner, rules, rules.air_damage_per_shot) / shots)
+                                .max(if a.air_range > 0 { 1 } else { 0 }),
+                            self.cfg.ticks(rules.delay_between_shots),
+                        )
+                    };
                 s.weapon = Some(Weapon {
                     range: rules.range,
                     damage,
@@ -1184,7 +1356,13 @@ impl World {
                     air_range: a.air_range,
                     air_damage,
                     burst: if continuous { 1 } else { shots as u32 },
-                    burst_gap: if continuous { 0 } else { burst.map(|b| self.cfg.ticks(b.interval_seconds).max(1)).unwrap_or(0) },
+                    burst_gap: if continuous {
+                        0
+                    } else {
+                        burst
+                            .map(|b| self.cfg.ticks(b.interval_seconds).max(1))
+                            .unwrap_or(0)
+                    },
                 });
             }
         }
@@ -1201,13 +1379,18 @@ impl World {
             if changed {
                 self.terrain_version += 1;
                 // The new island now supports whatever touches it.
-                self.doomed.retain(|c, _| !Self::touches_land_static(&self.islands, &self.platforms, *c));
+                self.doomed
+                    .retain(|c, _| !Self::touches_land_static(&self.islands, &self.platforms, *c));
             }
         }
         let centre = s.centre();
         let claims = s.is_outpost;
         // In play, a stream must build the structure; the map's layout stands at once.
-        let build_ticks = if self.energy_enforced && !rules.is_geyser && rules.build_seconds > 0.0 { self.cfg.ticks(rules.build_seconds) } else { 0 };
+        let build_ticks = if self.energy_enforced && !rules.is_geyser && rules.build_seconds > 0.0 {
+            self.cfg.ticks(rules.build_seconds)
+        } else {
+            0
+        };
         if build_ticks > 0 {
             s.building = build_ticks;
             s.build_ticks = build_ticks;
@@ -1220,7 +1403,10 @@ impl World {
         self.structure_version += 1;
         if claims {
             // The manual: an Outpost gives you ownership of the neutral island.
-            if let Some(i) = self.island_at(centre).filter(|&i| self.island_neutral.get(i).copied().unwrap_or(false)) {
+            if let Some(i) = self
+                .island_at(centre)
+                .filter(|&i| self.island_neutral.get(i).copied().unwrap_or(false))
+            {
                 self.island_owners[i] = Some(owner);
             }
         }
@@ -1237,11 +1423,22 @@ impl World {
         self.spawn_unit_for(0, kind, rules, cell)
     }
 
-    pub fn spawn_unit_for(&mut self, owner: u8, kind: &str, rules: &TypeRules, cell: Cell) -> Option<usize> {
+    pub fn spawn_unit_for(
+        &mut self,
+        owner: u8,
+        kind: &str,
+        rules: &TypeRules,
+        cell: Cell,
+    ) -> Option<usize> {
         if !rules.is_air && (!self.is_walkable(cell) || self.standing_on(cell, None).is_some()) {
             return None;
         }
-        let mut u = Unit::new(kind, cell, speed_per_tick(&self.cfg, rules.speed), self.subcell());
+        let mut u = Unit::new(
+            kind,
+            cell,
+            speed_per_tick(&self.cfg, rules.speed),
+            self.subcell(),
+        );
         u.owner = owner;
         u.hp = self.ranked(owner, rules, rules.max_hit_points.max(1));
         u.max_hp = u.hp;
@@ -1268,13 +1465,19 @@ impl World {
         if !self.players.contains(&victim) || self.out.contains(&victim) {
             return;
         }
-        if self.units.iter().any(|u| u.alive && u.is_priest && u.owner == victim) {
+        if self
+            .units
+            .iter()
+            .any(|u| u.alive && u.is_priest && u.owner == victim)
+        {
             return;
         }
         self.out.insert(victim);
         self.emit(EventKind::Eliminated, "priest", at, victim);
         let standing: Vec<u8> = self.players.difference(&self.out).copied().collect();
-        let one_side = standing.iter().all(|&a| standing.iter().all(|&b| !self.hostile(a, b)));
+        let one_side = standing
+            .iter()
+            .all(|&a| standing.iter().all(|&b| !self.hostile(a, b)));
         if self.players.len() >= 2 && !standing.is_empty() && one_side && self.winner.is_none() {
             self.winner = Some(standing[0]);
             for &w in &standing {
@@ -1285,7 +1488,13 @@ impl World {
 
     /// A player's unit: pays the cost and, under the rules, needs the
     /// Energy, Knowledge and production a building would.
-    pub fn place_unit_for(&mut self, owner: u8, kind: &str, rules: &TypeRules, cell: Cell) -> Result<usize, DropError> {
+    pub fn place_unit_for(
+        &mut self,
+        owner: u8,
+        kind: &str,
+        rules: &TypeRules,
+        cell: Cell,
+    ) -> Result<usize, DropError> {
         if !rules.is_air && !self.is_walkable(cell) {
             return Err(DropError::NotGround(cell));
         }
@@ -1303,10 +1512,15 @@ impl World {
         }
         let slot = self.slot(owner);
         if rules.cost > self.powers[slot] {
-            return Err(DropError::NotEnoughPower { cost: rules.cost, have: self.powers[slot] });
+            return Err(DropError::NotEnoughPower {
+                cost: rules.cost,
+                have: self.powers[slot],
+            });
         }
         self.powers[slot] -= rules.cost;
-        let i = self.spawn_unit_for(owner, kind, rules, cell).ok_or(DropError::NotGround(cell))?;
+        let i = self
+            .spawn_unit_for(owner, kind, rules, cell)
+            .ok_or(DropError::NotGround(cell))?;
         self.start_refresh(owner, kind, rules);
         self.emit(EventKind::Built, kind, cell, owner);
         Ok(i)
@@ -1315,16 +1529,35 @@ impl World {
     /// Ticks an aerial attacker of `kind` flies before refuelling or falling;
     /// unlimited for kinds the rules do not list.
     fn attacker_life(&self, kind: &str) -> u32 {
-        let Some(a) = self.cfg.air.attackers.get(kind) else { return u32::MAX };
-        let own = self.types.get(kind).map(|r| r.life_span).filter(|&s| s > 0.0);
-        self.cfg.ticks(a.life_seconds.or(own).unwrap_or(self.cfg.air.default_life_seconds))
+        let Some(a) = self.cfg.air.attackers.get(kind) else {
+            return u32::MAX;
+        };
+        let own = self
+            .types
+            .get(kind)
+            .map(|r| r.life_span)
+            .filter(|&s| s > 0.0);
+        self.cfg.ticks(
+            a.life_seconds
+                .or(own)
+                .unwrap_or(self.cfg.air.default_life_seconds),
+        )
     }
 
     /// Battle units (types that need Energy) must come from a Workshop that
     /// has them in production, except Temple-provided types, which need a Temple.
-    pub fn check_production(&self, owner: u8, kind: &str, rules: &TypeRules) -> Result<(), DropError> {
+    pub fn check_production(
+        &self,
+        owner: u8,
+        kind: &str,
+        rules: &TypeRules,
+    ) -> Result<(), DropError> {
         if self.is_temple_type(kind) {
-            if !self.structures.iter().any(|s| s.is_temple && s.complete() && s.owner == owner) {
+            if !self
+                .structures
+                .iter()
+                .any(|s| s.is_temple && s.complete() && s.owner == owner)
+            {
                 return Err(DropError::NoTemple);
             }
             return self.check_refresh(owner, kind);
@@ -1347,12 +1580,16 @@ impl World {
     }
 
     fn refresh_ticks(&self, owner: u8, kind: &str) -> Option<u32> {
-        self.refreshing.iter().find(|(o, k, _)| *o == owner && k.eq_ignore_ascii_case(kind)).map(|(_, _, t)| *t)
+        self.refreshing
+            .iter()
+            .find(|(o, k, _)| *o == owner && k.eq_ignore_ascii_case(kind))
+            .map(|(_, _, t)| *t)
     }
 
     /// Seconds until `kind` is back on offer to `owner`, if it is not now.
     pub fn refresh_left(&self, owner: u8, kind: &str) -> Option<f64> {
-        self.refresh_ticks(owner, kind).map(|t| t as f64 / self.cfg.sim.tick_hz as f64)
+        self.refresh_ticks(owner, kind)
+            .map(|t| t as f64 / self.cfg.sim.tick_hz as f64)
     }
 
     /// A unit was placed: take it off offer for its refresh time.
@@ -1361,7 +1598,11 @@ impl World {
             return;
         }
         let ticks = self.cfg.ticks(rules.refresh_seconds);
-        match self.refreshing.iter_mut().find(|(o, k, _)| *o == owner && k.eq_ignore_ascii_case(kind)) {
+        match self
+            .refreshing
+            .iter_mut()
+            .find(|(o, k, _)| *o == owner && k.eq_ignore_ascii_case(kind))
+        {
             Some(r) => r.2 = ticks,
             None => self.refreshing.push((owner, kind.to_lowercase(), ticks)),
         }
@@ -1376,20 +1617,34 @@ impl World {
     }
 
     fn is_temple_type(&self, kind: &str) -> bool {
-        self.cfg.production.temple_types.iter().any(|t| t.eq_ignore_ascii_case(kind))
+        self.cfg
+            .production
+            .temple_types
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(kind))
     }
 
     pub fn in_production(&self, owner: u8, kind: &str) -> bool {
-        self.structures.iter().any(|s| s.owner == owner && s.production.iter().any(|k| k.eq_ignore_ascii_case(kind)))
+        self.structures
+            .iter()
+            .any(|s| s.owner == owner && s.production.iter().any(|k| k.eq_ignore_ascii_case(kind)))
     }
 
     /// Put `kind` into a free slot of one of the owner's Workshops able to
     /// produce it, choosing the first in structure order. Idempotent.
-    pub fn put_into_production(&mut self, owner: u8, kind: &str, rules: &TypeRules, scripts: &Scripts) -> Result<usize, ProductionError> {
+    pub fn put_into_production(
+        &mut self,
+        owner: u8,
+        kind: &str,
+        rules: &TypeRules,
+        scripts: &Scripts,
+    ) -> Result<usize, ProductionError> {
         if rules.energy.is_none() || self.is_temple_type(kind) {
             return Err(ProductionError::NotProducible);
         }
-        if let Some(i) = self.structures.iter().position(|s| s.owner == owner && s.production.iter().any(|k| k.eq_ignore_ascii_case(kind))) {
+        if let Some(i) = self.structures.iter().position(|s| {
+            s.owner == owner && s.production.iter().any(|k| k.eq_ignore_ascii_case(kind))
+        }) {
             return Ok(i);
         }
         let mut able = false;
@@ -1397,7 +1652,10 @@ impl World {
             if s.owner != owner || s.slots == 0 || !s.complete() {
                 continue;
             }
-            if !scripts.workshop_can_produce(s.theme, rules.theme, rules.level).unwrap_or(false) {
+            if !scripts
+                .workshop_can_produce(s.theme, rules.theme, rules.level)
+                .unwrap_or(false)
+            {
                 continue;
             }
             able = true;
@@ -1407,12 +1665,18 @@ impl World {
                 return Ok(i);
             }
         }
-        Err(if able { ProductionError::NoFreeSlot } else { ProductionError::NoWorkshop })
+        Err(if able {
+            ProductionError::NoFreeSlot
+        } else {
+            ProductionError::NoWorkshop
+        })
     }
 
     /// Clear a Workshop's production slot.
     pub fn take_out_of_production(&mut self, workshop: usize, kind: &str) -> bool {
-        let Some(s) = self.structures.get_mut(workshop) else { return false };
+        let Some(s) = self.structures.get_mut(workshop) else {
+            return false;
+        };
         let before = s.production.len();
         s.production.retain(|k| !k.eq_ignore_ascii_case(kind));
         if s.production.len() != before {
@@ -1435,7 +1699,11 @@ impl World {
 
     /// The level of an owner's Altar: the highest unit level a sacrifice offers.
     pub fn altar_level(&self, owner: u8) -> u8 {
-        self.altar_levels.get(self.slot(owner)).copied().unwrap_or(1).max(1)
+        self.altar_levels
+            .get(self.slot(owner))
+            .copied()
+            .unwrap_or(1)
+            .max(1)
     }
 
     /// How many times the owner has learnt everything and started over.
@@ -1449,7 +1717,11 @@ impl World {
     }
 
     fn ranked(&self, owner: u8, rules: &TypeRules, value: i32) -> i32 {
-        if self.energy_enforced && rules.energy.is_some() { (value as f64 * self.rank_factor(owner)).round() as i32 } else { value }
+        if self.energy_enforced && rules.energy.is_some() {
+            (value as f64 * self.rank_factor(owner)).round() as i32
+        } else {
+            value
+        }
     }
 
     /// Everything known and the Altar at the top: the island returns to
@@ -1483,7 +1755,8 @@ impl World {
             .filter_map(|(name, r)| {
                 let bit = r.tech_bit?;
                 let level = r.level.max(1);
-                (!self.known_tech[slot].contains(&bit) && level <= altar).then(|| (level, name.clone()))
+                (!self.known_tech[slot].contains(&bit) && level <= altar)
+                    .then(|| (level, name.clone()))
             })
             .collect();
         offered.sort();
@@ -1494,13 +1767,25 @@ impl World {
     /// The names of the types the owner knows, for the hook.
     pub fn known_kinds(&self, owner: u8) -> Vec<String> {
         let slot = self.slot(owner);
-        let mut v: Vec<String> = self.types.iter().filter(|(_, r)| r.tech_bit.is_some_and(|b| self.known_tech[slot].contains(&b))).map(|(n, _)| n.clone()).collect();
+        let mut v: Vec<String> = self
+            .types
+            .iter()
+            .filter(|(_, r)| {
+                r.tech_bit
+                    .is_some_and(|b| self.known_tech[slot].contains(&b))
+            })
+            .map(|(n, _)| n.clone())
+            .collect();
         v.sort();
         v
     }
 
     fn take_pending_choice(&mut self, owner: u8) -> Result<(), String> {
-        let i = self.pending_knowledge.iter().position(|&o| o == owner).ok_or("no sacrifice awaits a choice")?;
+        let i = self
+            .pending_knowledge
+            .iter()
+            .position(|&o| o == owner)
+            .ok_or("no sacrifice awaits a choice")?;
         self.pending_knowledge.remove(i);
         Ok(())
     }
@@ -1511,10 +1796,19 @@ impl World {
         if !self.knowledge_choices(owner).iter().any(|k| *k == kind) {
             return Err(format!("{kind} is not on offer"));
         }
-        let bit = self.types.get(&kind).and_then(|r| r.tech_bit).ok_or("no Knowledge bit")?;
+        let bit = self
+            .types
+            .get(&kind)
+            .and_then(|r| r.tech_bit)
+            .ok_or("no Knowledge bit")?;
         self.take_pending_choice(owner)?;
         self.grant_tech(owner, bit);
-        let at = self.structures.iter().find(|s| s.is_altar && s.owner == owner).map(|s| s.centre()).unwrap_or(Cell::new(0, 0));
+        let at = self
+            .structures
+            .iter()
+            .find(|s| s.is_altar && s.owner == owner)
+            .map(|s| s.centre())
+            .unwrap_or(Cell::new(0, 0));
         self.emit(EventKind::Learned, &kind, at, owner);
         Ok(bit)
     }
@@ -1544,7 +1838,15 @@ impl World {
             return None;
         }
         let (known, offered) = (self.known_kinds(owner), self.knowledge_choices(owner));
-        let choice = scripts.knowledge_choice(&known, &offered, self.altar_level(owner) as i64, self.cfg.knowledge.altar_levels as i64).ok().flatten();
+        let choice = scripts
+            .knowledge_choice(
+                &known,
+                &offered,
+                self.altar_level(owner) as i64,
+                self.cfg.knowledge.altar_levels as i64,
+            )
+            .ok()
+            .flatten();
         let ok = match &choice {
             Some(c) if c.eq_ignore_ascii_case("upgrade") => self.upgrade_altar(owner).is_ok(),
             Some(c) => self.learn(owner, c).is_ok(),
@@ -1563,13 +1865,21 @@ impl World {
     /// draw seeded by the rules and the Obelisk's index: the same map
     /// always holds the same Spells.
     pub fn assign_obelisk_spell(&mut self, index: usize) {
-        let Some(s) = self.structures.get(index).filter(|s| s.is_obelisk && s.spell.is_none()) else { return };
+        let Some(s) = self
+            .structures
+            .get(index)
+            .filter(|s| s.is_obelisk && s.spell.is_none())
+        else {
+            return;
+        };
         let pool = &self.cfg.spells.pool;
         let total: u64 = pool.values().map(|&w| w as u64).sum();
         if total == 0 {
             return;
         }
-        let mut rng = Pcg32::seed_from_u64(self.cfg.spells.seed ^ (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut rng = Pcg32::seed_from_u64(
+            self.cfg.spells.seed ^ (index as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
+        );
         let mut pick = rng.random_range(0..total);
         let _ = s;
         for (name, &w) in pool {
@@ -1583,8 +1893,16 @@ impl World {
 
     /// Order a Transport to read an Obelisk and learn its Spell.
     pub fn order_read(&mut self, unit: usize, obelisk: usize) -> bool {
-        let (Some(u), Some(o)) = (self.units.get(unit), self.structures.get(obelisk)) else { return false };
-        if !u.alive || !u.is_transport || u.stunned || u.held() || !o.is_obelisk || o.spell.is_none() {
+        let (Some(u), Some(o)) = (self.units.get(unit), self.structures.get(obelisk)) else {
+            return false;
+        };
+        if !u.alive
+            || !u.is_transport
+            || u.stunned
+            || u.held()
+            || !o.is_obelisk
+            || o.spell.is_none()
+        {
             return false;
         }
         if !self.walk_to_adjacent(unit, obelisk) {
@@ -1597,12 +1915,25 @@ impl World {
     /// Cast the unit's Spell around it: pays the Spell's cost now, lands
     /// after its cast time. The caster halts meanwhile.
     pub fn order_cast(&mut self, unit: usize) -> Result<(), DropError> {
-        let Some(u) = self.units.get(unit).filter(|u| u.alive && !u.stunned && !u.held() && u.carried_by.is_none()) else { return Err(DropError::NotOwnGround) };
-        let Some(spell) = u.spell.clone() else { return Err(DropError::NotInProduction) };
-        let Some(rules) = self.types.get(&spell).cloned() else { return Err(DropError::NotInProduction) };
+        let Some(u) = self
+            .units
+            .get(unit)
+            .filter(|u| u.alive && !u.stunned && !u.held() && u.carried_by.is_none())
+        else {
+            return Err(DropError::NotOwnGround);
+        };
+        let Some(spell) = u.spell.clone() else {
+            return Err(DropError::NotInProduction);
+        };
+        let Some(rules) = self.types.get(&spell).cloned() else {
+            return Err(DropError::NotInProduction);
+        };
         let slot = self.slot(u.owner);
         if rules.cost > self.powers[slot] {
-            return Err(DropError::NotEnoughPower { cost: rules.cost, have: self.powers[slot] });
+            return Err(DropError::NotEnoughPower {
+                cost: rules.cost,
+                have: self.powers[slot],
+            });
         }
         self.powers[slot] -= rules.cost;
         let (at, owner) = (u.cell(), u.owner);
@@ -1618,9 +1949,15 @@ impl World {
     /// short period of prayer, at a lower cost than a Transport pays).
     pub fn order_pray(&mut self, unit: usize) -> bool {
         let prayer = self.cfg.spells.prayer.clone();
-        let Some(rules) = self.types.get(&prayer) else { return false };
+        let Some(rules) = self.types.get(&prayer) else {
+            return false;
+        };
         let ticks = self.cfg.ticks(rules.pray_seconds);
-        let Some(u) = self.units.get_mut(unit).filter(|u| u.alive && u.is_priest && !u.stunned && !u.held() && u.carried_by.is_none()) else { return false };
+        let Some(u) = self.units.get_mut(unit).filter(|u| {
+            u.alive && u.is_priest && !u.stunned && !u.held() && u.carried_by.is_none()
+        }) else {
+            return false;
+        };
         if u.spell.is_some() {
             return false;
         }
@@ -1662,14 +1999,25 @@ impl World {
     }
 
     fn land_spell(&mut self, caster: usize) {
-        let Some(spell) = self.units[caster].spell.clone() else { return };
-        let (Some(rules), Some(effect)) = (self.types.get(&spell).cloned(), self.cfg.spells.effects.get(&spell).cloned()) else { return };
+        let Some(spell) = self.units[caster].spell.clone() else {
+            return;
+        };
+        let (Some(rules), Some(effect)) = (
+            self.types.get(&spell).cloned(),
+            self.cfg.spells.effects.get(&spell).cloned(),
+        ) else {
+            return;
+        };
         let (at, owner) = (self.units[caster].cell(), self.units[caster].owner);
         let range = rules.spell_range;
         let effect_ticks = self.cfg.ticks(rules.effect_seconds);
         let near = |c: Cell| (c.x - at.x).abs() <= range && (c.y - at.y).abs() <= range;
-        let structures: Vec<usize> = (0..self.structures.len()).filter(|&i| self.structures[i].distance_to(at) <= range).collect();
-        let units: Vec<usize> = (0..self.units.len()).filter(|&i| i != caster && self.units[i].alive && near(self.units[i].cell())).collect();
+        let structures: Vec<usize> = (0..self.structures.len())
+            .filter(|&i| self.structures[i].distance_to(at) <= range)
+            .collect();
+        let units: Vec<usize> = (0..self.units.len())
+            .filter(|&i| i != caster && self.units[i].alive && near(self.units[i].cell()))
+            .collect();
         use crate::config::EffectKind::*;
         match effect.kind {
             Damage => {
@@ -1685,10 +2033,28 @@ impl World {
                 }
             }
             Summon => {
-                let count = if effect.count > 0 { effect.count } else { rules.spawns.max(1) };
-                if let Some((kind, creature)) = effect.unit.as_deref().and_then(|k| self.types.get(&k.to_lowercase()).cloned().map(|r| (k.to_lowercase(), r))) {
+                let count = if effect.count > 0 {
+                    effect.count
+                } else {
+                    rules.spawns.max(1)
+                };
+                if let Some((kind, creature)) = effect.unit.as_deref().and_then(|k| {
+                    self.types
+                        .get(&k.to_lowercase())
+                        .cloned()
+                        .map(|r| (k.to_lowercase(), r))
+                }) {
                     // They take off in a ring round the caster, over sky or land alike.
-                    let ring = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)];
+                    let ring = [
+                        (1, 0),
+                        (-1, 0),
+                        (0, 1),
+                        (0, -1),
+                        (1, 1),
+                        (-1, -1),
+                        (1, -1),
+                        (-1, 1),
+                    ];
                     for k in 0..count as usize {
                         let (dx, dy) = ring[k % ring.len()];
                         let step = 1 + (k / ring.len()) as i32;
@@ -1743,7 +2109,8 @@ impl World {
             }
             Treason => {
                 for i in units {
-                    let turns = !self.units[i].is_priest && self.hostile(self.units[i].owner, owner);
+                    let turns =
+                        !self.units[i].is_priest && self.hostile(self.units[i].owner, owner);
                     let u = &mut self.units[i];
                     if turns {
                         u.owner = owner;
@@ -1758,7 +2125,9 @@ impl World {
 
     /// Order a Transport to capture a stunned enemy priest.
     pub fn order_capture(&mut self, unit: usize, priest: usize) -> bool {
-        let (Some(u), Some(p)) = (self.units.get(unit), self.units.get(priest)) else { return false };
+        let (Some(u), Some(p)) = (self.units.get(unit), self.units.get(priest)) else {
+            return false;
+        };
         if !u.alive || !u.is_transport || u.carrying.is_some() || u.stunned || u.held() {
             return false;
         }
@@ -1777,7 +2146,9 @@ impl World {
 
     /// Order a Transport carrying a priest to sacrifice him on the altar at `altar`.
     pub fn order_sacrifice(&mut self, unit: usize, altar: usize) -> bool {
-        let (Some(u), Some(a)) = (self.units.get(unit), self.structures.get(altar)) else { return false };
+        let (Some(u), Some(a)) = (self.units.get(unit), self.structures.get(altar)) else {
+            return false;
+        };
         if !u.alive || u.carrying.is_none() || !a.is_altar || a.owner != u.owner {
             return false;
         }
@@ -1791,12 +2162,22 @@ impl World {
 
     /// Path a unit onto `target` or, failing that, to a walkable cell next to it.
     fn walk_next_to(&mut self, unit: usize, target: Cell) -> bool {
-        let Some(from) = self.units.get(unit).map(|u| u.cell()) else { return false };
-        if from == target || [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| from.offset(dx, dy) == target) {
+        let Some(from) = self.units.get(unit).map(|u| u.cell()) else {
+            return false;
+        };
+        if from == target
+            || [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                .iter()
+                .any(|&(dx, dy)| from.offset(dx, dy) == target)
+        {
             self.units[unit].path.clear();
             return true;
         }
-        let mut targets: Vec<Cell> = [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().map(|&(dx, dy)| target.offset(dx, dy)).filter(|&c| self.can_stand(unit, c) && self.standing_on(c, Some(unit)).is_none()).collect();
+        let mut targets: Vec<Cell> = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+            .iter()
+            .map(|&(dx, dy)| target.offset(dx, dy))
+            .filter(|&c| self.can_stand(unit, c) && self.standing_on(c, Some(unit)).is_none())
+            .collect();
         targets.sort_by_key(|c| (c.x - from.x).abs() + (c.y - from.y).abs());
         for t in targets {
             if self.order_move(unit, t) {
@@ -1808,9 +2189,15 @@ impl World {
 
     /// Stun and regeneration for priests, and carried units following their carrier.
     fn run_priests(&mut self) {
-        let temples: Vec<(u8, Cell)> = self.structures.iter().filter(|s| s.is_temple).map(|s| (s.owner, s.centre())).collect();
+        let temples: Vec<(u8, Cell)> = self
+            .structures
+            .iter()
+            .filter(|s| s.is_temple)
+            .map(|s| (s.owner, s.centre()))
+            .collect();
         let heal_range = self.cfg.priest.temple_heal_range;
-        let heal_ticks = (self.cfg.sim.tick_hz / self.cfg.priest.heal_per_second.max(1)).max(1) as u64;
+        let heal_ticks =
+            (self.cfg.sim.tick_hz / self.cfg.priest.heal_per_second.max(1)).max(1) as u64;
         for i in 0..self.units.len() {
             let u = &self.units[i];
             if !u.alive {
@@ -1825,7 +2212,9 @@ impl World {
                 continue;
             }
             let at = u.cell();
-            let near_temple = temples.iter().any(|&(o, c)| o == u.owner && (c.x - at.x).abs() <= heal_range && (c.y - at.y).abs() <= heal_range);
+            let near_temple = temples.iter().any(|&(o, c)| {
+                o == u.owner && (c.x - at.x).abs() <= heal_range && (c.y - at.y).abs() <= heal_range
+            });
             if near_temple && u.hp < u.max_hp && self.tick % heal_ticks == 0 {
                 self.units[i].hp += 1;
             }
@@ -1855,7 +2244,12 @@ impl World {
             return None;
         }
         let refund = scripts
-            .salvage_refund(s.cost as i64, s.hp.max(0) as i64, s.max_hp as i64, self.cfg.economy.salvage_refund_percent as i64)
+            .salvage_refund(
+                s.cost as i64,
+                s.hp.max(0) as i64,
+                s.max_hp as i64,
+                self.cfg.economy.salvage_refund_percent as i64,
+            )
             .unwrap_or(0);
         let slot = self.slot(owner);
         self.powers[slot] += refund;
@@ -1873,7 +2267,10 @@ impl World {
         self.structure_version += 1;
         // A unit's islet goes with the unit; what hung off it alone will
         // find itself unsupported when the ground next settles.
-        let islet: Vec<Cell> = gone.cells().filter(|&c| self.platforms.contains(c)).collect();
+        let islet: Vec<Cell> = gone
+            .cells()
+            .filter(|&c| self.platforms.contains(c))
+            .collect();
         if !islet.is_empty() {
             for c in &islet {
                 self.platforms.remove(*c);
@@ -1885,8 +2282,13 @@ impl World {
         }
         if gone.is_outpost {
             // A neutral island stays claimed only while an Outpost of its owner stands there.
-            if let Some(i) = self.island_at(gone.centre()).filter(|&i| self.island_neutral.get(i).copied().unwrap_or(false)) {
-                let held = self.structures.iter().any(|s| s.is_outpost && s.owner == gone.owner && self.island_at(s.centre()) == Some(i));
+            if let Some(i) = self
+                .island_at(gone.centre())
+                .filter(|&i| self.island_neutral.get(i).copied().unwrap_or(false))
+            {
+                let held = self.structures.iter().any(|s| {
+                    s.is_outpost && s.owner == gone.owner && self.island_at(s.centre()) == Some(i)
+                });
                 if !held {
                     self.island_owners[i] = None;
                 }
@@ -1965,13 +2367,21 @@ impl World {
             return;
         }
         let centre = self.structures[index].centre();
-        let (radius, damage) = (self.cfg.combat.explosion_radius, self.cfg.combat.explosion_damage);
-        let (kind, owner) = (self.structures[index].kind.clone(), self.structures[index].owner);
+        let (radius, damage) = (
+            self.cfg.combat.explosion_radius,
+            self.cfg.combat.explosion_damage,
+        );
+        let (kind, owner) = (
+            self.structures[index].kind.clone(),
+            self.structures[index].owner,
+        );
         self.emit(EventKind::Destroyed, &kind, centre, owner);
         self.remove_structure(index);
         self.shock_bridges(centre);
         let near = |c: Cell| (c.x - centre.x).abs() <= radius && (c.y - centre.y).abs() <= radius;
-        let victims: Vec<usize> = (0..self.structures.len()).filter(|&i| self.structures[i].distance_to(centre) <= radius).collect();
+        let victims: Vec<usize> = (0..self.structures.len())
+            .filter(|&i| self.structures[i].distance_to(centre) <= radius)
+            .collect();
         for i in victims.into_iter().rev() {
             self.damage_structure(i, damage);
         }
@@ -1985,12 +2395,19 @@ impl World {
     }
 
     pub fn damage_structure(&mut self, index: usize, amount: i32) {
-        let Some(s) = self.structures.get_mut(index) else { return };
+        let Some(s) = self.structures.get_mut(index) else {
+            return;
+        };
         if s.max_hp == 0 {
             return;
         }
         s.hp -= amount;
-        let (halved, owner, at, kind) = (s.is_temple && s.hp * 2 <= s.max_hp, s.owner, s.centre(), s.kind.clone());
+        let (halved, owner, at, kind) = (
+            s.is_temple && s.hp * 2 <= s.max_hp,
+            s.owner,
+            s.centre(),
+            s.kind.clone(),
+        );
         if halved && self.temple_halved.insert(owner) {
             self.emit(EventKind::TempleHalf, &kind, at, owner);
         }
@@ -2002,7 +2419,9 @@ impl World {
     /// A shot at a bridge cell: the `bridge_hit` hook says whether it cracks,
     /// breaks or shrugs it off.
     pub fn shoot_bridge(&mut self, cell: Cell, damage: i32, scripts: &Scripts) {
-        let Some(&state) = self.bridges.get(&cell) else { return };
+        let Some(&state) = self.bridges.get(&cell) else {
+            return;
+        };
         let name = match state {
             BridgeState::Normal => "normal",
             BridgeState::Cracked => "cracked",
@@ -2021,8 +2440,16 @@ impl World {
 
     /// Damage dealt by player `by`, who is rewarded for a kill (the manual:
     /// a share of the victim's Storm Power value).
-    pub fn damage_structure_by(&mut self, index: usize, amount: i32, by: Option<u8>, scripts: &Scripts) {
-        let Some(s) = self.structures.get(index) else { return };
+    pub fn damage_structure_by(
+        &mut self,
+        index: usize,
+        amount: i32,
+        by: Option<u8>,
+        scripts: &Scripts,
+    ) {
+        let Some(s) = self.structures.get(index) else {
+            return;
+        };
         let (victim, cost, kind, at) = (s.owner, s.cost, s.kind.clone(), s.centre());
         let kills = s.max_hp > 0 && s.hp - amount <= 0;
         self.damage_structure(index, amount);
@@ -2032,7 +2459,9 @@ impl World {
     }
 
     pub fn damage_unit_by(&mut self, index: usize, amount: i32, by: Option<u8>, scripts: &Scripts) {
-        let Some(u) = self.units.get(index) else { return };
+        let Some(u) = self.units.get(index) else {
+            return;
+        };
         let (victim, alive, kind, at) = (u.owner, u.alive, u.kind.clone(), u.cell());
         let cost = self.types.get(&u.kind).map(|r| r.cost).unwrap_or(0);
         self.damage_unit(index, amount);
@@ -2041,9 +2470,21 @@ impl World {
         }
     }
 
-    fn reward_kill(&mut self, by: Option<u8>, victim: u8, cost: i32, kind: &str, at: Cell, scripts: &Scripts) {
-        let Some(k) = by.filter(|&k| k != victim) else { return };
-        let reward = scripts.kill_reward(cost as i64, self.cfg.economy.kill_reward_percent as i64).unwrap_or(0);
+    fn reward_kill(
+        &mut self,
+        by: Option<u8>,
+        victim: u8,
+        cost: i32,
+        kind: &str,
+        at: Cell,
+        scripts: &Scripts,
+    ) {
+        let Some(k) = by.filter(|&k| k != victim) else {
+            return;
+        };
+        let reward = scripts
+            .kill_reward(cost as i64, self.cfg.economy.kill_reward_percent as i64)
+            .unwrap_or(0);
         let slot = self.slot(k);
         self.powers[slot] += reward;
         self.emit_earned(kind, at, k, reward);
@@ -2055,7 +2496,14 @@ impl World {
     /// connects to one of their complete Temples, Workshops or Outposts.
     pub fn unreached_shells(&self, owner: u8) -> Vec<usize> {
         let reach = self.stream_reach(owner);
-        self.structures.iter().enumerate().filter(|(_, s)| s.owner == owner && !s.complete() && !s.cells().any(|c| reach.contains(&c))).map(|(i, _)| i).collect()
+        self.structures
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.owner == owner && !s.complete() && !s.cells().any(|c| reach.contains(&c))
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
     fn stream_reach(&self, owner: u8) -> BTreeSet<Cell> {
@@ -2063,7 +2511,9 @@ impl World {
         let mut frontier: Vec<Cell> = self
             .structures
             .iter()
-            .filter(|s| s.owner == owner && s.complete() && (s.is_temple || s.is_outpost || s.slots > 0))
+            .filter(|s| {
+                s.owner == owner && s.complete() && (s.is_temple || s.is_outpost || s.slots > 0)
+            })
             .flat_map(|s| s.cells().collect::<Vec<_>>())
             .filter(|&c| self.is_ground(c))
             .collect();
@@ -2083,13 +2533,18 @@ impl World {
     /// of the full health at first, all of it when the stream is done.
     fn shell_health(max_hp: i32, start_percent: i32, progress: f32) -> i32 {
         let start = start_percent.clamp(0, 100) as f32 / 100.0;
-        ((max_hp as f32 * (start + (1.0 - start) * progress)).round() as i32).clamp(1, max_hp.max(1))
+        ((max_hp as f32 * (start + (1.0 - start) * progress)).round() as i32)
+            .clamp(1, max_hp.max(1))
     }
 
     /// Ticks the stream takes to travel a way of `cells` cells.
     pub fn stream_ticks(&self, cells: usize) -> u32 {
         let speed = self.cfg.construction.stream_cells_per_second;
-        if speed <= 0.0 { 0 } else { (cells as f64 / speed * self.cfg.sim.tick_hz as f64).ceil() as u32 }
+        if speed <= 0.0 {
+            0
+        } else {
+            (cells as f64 / speed * self.cfg.sim.tick_hz as f64).ceil() as u32
+        }
     }
 
     /// The way from the nearest complete source of `owner` to any cell of
@@ -2099,7 +2554,9 @@ impl World {
         let goal: BTreeSet<Cell> = target.cells().collect();
         let mut parent: BTreeMap<Cell, Cell> = BTreeMap::new();
         let mut frontier: VecDeque<Cell> = VecDeque::new();
-        for s in self.structures.iter().filter(|s| s.owner == owner && s.complete() && (s.is_temple || s.is_outpost || s.slots > 0)) {
+        for s in self.structures.iter().filter(|s| {
+            s.owner == owner && s.complete() && (s.is_temple || s.is_outpost || s.slots > 0)
+        }) {
             for c in s.cells().filter(|&c| self.is_ground(c)) {
                 if parent.insert(c, c).is_none() {
                     frontier.push_back(c);
@@ -2147,7 +2604,12 @@ impl World {
     /// cannot reach waits, and one it can waits for the stream to arrive
     /// along the ground from its nearest source. Health grows with the build.
     fn run_construction(&mut self) {
-        let owners: BTreeSet<u8> = self.structures.iter().filter(|s| !s.complete()).map(|s| s.owner).collect();
+        let owners: BTreeSet<u8> = self
+            .structures
+            .iter()
+            .filter(|s| !s.complete())
+            .map(|s| s.owner)
+            .collect();
         for owner in owners {
             let reach = self.stream_reach(owner);
             let mut done = Vec::new();
@@ -2197,7 +2659,11 @@ impl World {
     /// manual: twice at most, to Levels Two and Three).
     pub fn upgrade_workshop(&mut self, owner: u8, index: usize) -> Result<u8, DropError> {
         let levels = self.cfg.production.workshop_slots.len();
-        let Some(s) = self.structures.get(index).filter(|s| s.owner == owner && s.slots > 0 && s.complete()) else {
+        let Some(s) = self
+            .structures
+            .get(index)
+            .filter(|s| s.owner == owner && s.slots > 0 && s.complete())
+        else {
             return Err(DropError::NotOwnGround);
         };
         let next = s.level as usize;
@@ -2207,7 +2673,10 @@ impl World {
         let price = s.cost * self.cfg.production.upgrade_cost_percent / 100;
         let slot = self.slot(owner);
         if price > self.powers[slot] {
-            return Err(DropError::NotEnoughPower { cost: price, have: self.powers[slot] });
+            return Err(DropError::NotEnoughPower {
+                cost: price,
+                have: self.powers[slot],
+            });
         }
         self.powers[slot] -= price;
         let s = &mut self.structures[index];
@@ -2219,7 +2688,9 @@ impl World {
 
     pub fn damage_unit(&mut self, index: usize, amount: i32) {
         let shield = self.cfg.priest.stun_shield;
-        let Some(u) = self.units.get_mut(index) else { return };
+        let Some(u) = self.units.get_mut(index) else {
+            return;
+        };
         if !u.alive {
             return;
         }
@@ -2254,7 +2725,16 @@ impl World {
 
     /// A shot's shrapnel: every enemy structure and ground unit within
     /// `range` of the hit, other than what the shot struck, takes `damage`.
-    fn splinter(&mut self, at: Cell, owner: u8, damage: i32, range: i32, chance: f64, struck: Target, scripts: &Scripts) {
+    fn splinter(
+        &mut self,
+        at: Cell,
+        owner: u8,
+        damage: i32,
+        range: i32,
+        chance: f64,
+        struck: Target,
+        scripts: &Scripts,
+    ) {
         if damage <= 0 {
             return;
         }
@@ -2263,14 +2743,26 @@ impl World {
             .structures
             .iter()
             .enumerate()
-            .filter(|(j, t)| self.hostile(t.owner, owner) && t.max_hp > 0 && struck != Target::Structure(*j) && t.distance_to(at) <= range)
+            .filter(|(j, t)| {
+                self.hostile(t.owner, owner)
+                    && t.max_hp > 0
+                    && struck != Target::Structure(*j)
+                    && t.distance_to(at) <= range
+            })
             .map(|(j, t)| (j, t.centre()))
             .collect();
         let units: Vec<(usize, Cell)> = self
             .units
             .iter()
             .enumerate()
-            .filter(|(j, u)| u.alive && self.hostile(u.owner, owner) && !u.is_air && u.carried_by.is_none() && struck != Target::Unit(*j) && near(u.cell()))
+            .filter(|(j, u)| {
+                u.alive
+                    && self.hostile(u.owner, owner)
+                    && !u.is_air
+                    && u.carried_by.is_none()
+                    && struck != Target::Unit(*j)
+                    && near(u.cell())
+            })
             .map(|(j, u)| (j, u.cell()))
             .collect();
         for (j, c) in units {
@@ -2299,14 +2791,29 @@ impl World {
                 continue;
             }
             // Within reach, in line for a cannon, and not behind an enemy's Sun Barricade.
-            let in_range = |c: Cell| s.distance_to(c) <= w.range && (!w.cardinal_only || s.in_line(c)) && !self.shielded(s.owner, s.centre(), c, &lines);
+            let in_range = |c: Cell| {
+                s.distance_to(c) <= w.range
+                    && (!w.cardinal_only || s.in_line(c))
+                    && !self.shielded(s.owner, s.centre(), c, &lines)
+            };
             let mut best: Option<(i64, Target)> = None;
             for (j, t) in self.structures.iter().enumerate() {
-                if !w.ground || !self.hostile(t.owner, s.owner) || t.max_hp == 0 || !in_range(t.centre()) {
+                if !w.ground
+                    || !self.hostile(t.owner, s.owner)
+                    || t.max_hp == 0
+                    || !in_range(t.centre())
+                {
                     continue;
                 }
                 let current = s.target == Some(Aim::Structure(t.id));
-                let key = scripts.target_priority(t.threat as i64, s.distance_to(t.centre()) as i64, false, current).unwrap_or(0);
+                let key = scripts
+                    .target_priority(
+                        t.threat as i64,
+                        s.distance_to(t.centre()) as i64,
+                        false,
+                        current,
+                    )
+                    .unwrap_or(0);
                 if best.as_ref().is_none_or(|b| b.0 < key) {
                     best = Some((key, Target::Structure(j)));
                 }
@@ -2314,27 +2821,52 @@ impl World {
             // Enemy bridges are targets too, below anything with a threat.
             if w.ground {
                 for (&c, &state) in &self.bridges {
-                    if state == BridgeState::Hard || self.bridge_owners.get(&c).is_none_or(|&o| !self.hostile(o, s.owner)) || !in_range(c) {
+                    if state == BridgeState::Hard
+                        || self
+                            .bridge_owners
+                            .get(&c)
+                            .is_none_or(|&o| !self.hostile(o, s.owner))
+                        || !in_range(c)
+                    {
                         continue;
                     }
                     let current = s.target == Some(Aim::Bridge(c));
-                    let key = scripts.target_priority(0, s.distance_to(c) as i64, false, current).unwrap_or(0);
+                    let key = scripts
+                        .target_priority(0, s.distance_to(c) as i64, false, current)
+                        .unwrap_or(0);
                     if best.as_ref().is_none_or(|b| b.0 < key) {
                         best = Some((key, Target::Bridge(c)));
                     }
                 }
             }
             for (j, u) in self.units.iter().enumerate() {
-                if !u.alive || !self.hostile(u.owner, s.owner) || u.carried_by.is_some() || u.invisible > 0 {
+                if !u.alive
+                    || !self.hostile(u.owner, s.owner)
+                    || u.carried_by.is_some()
+                    || u.invisible > 0
+                {
                     continue;
                 }
                 // Flyers are hit only by air weapons within their own reach.
-                let reachable = if u.is_air { w.air_range > 0 && s.distance_to(u.cell()) <= w.air_range && !self.shielded(s.owner, s.centre(), u.cell(), &lines) } else { w.ground && in_range(u.cell()) };
+                let reachable = if u.is_air {
+                    w.air_range > 0
+                        && s.distance_to(u.cell()) <= w.air_range
+                        && !self.shielded(s.owner, s.centre(), u.cell(), &lines)
+                } else {
+                    w.ground && in_range(u.cell())
+                };
                 if !reachable {
                     continue;
                 }
                 let current = s.target == Some(Aim::Unit(j));
-                let key = scripts.target_priority(u.threat as i64, s.distance_to(u.cell()) as i64, true, current).unwrap_or(0);
+                let key = scripts
+                    .target_priority(
+                        u.threat as i64,
+                        s.distance_to(u.cell()) as i64,
+                        true,
+                        current,
+                    )
+                    .unwrap_or(0);
                 if best.as_ref().is_none_or(|b| b.0 < key) {
                     best = Some((key, Target::Unit(j)));
                 }
@@ -2345,7 +2877,9 @@ impl World {
         }
         // Resolve in reverse index order so removals do not shift pending shooters.
         for (i, target) in shots.into_iter().rev() {
-            let Some(w) = self.structures.get(i).and_then(|s| s.weapon) else { continue };
+            let Some(w) = self.structures.get(i).and_then(|s| s.weapon) else {
+                continue;
+            };
             // A burst: the next shot follows after the gap, the last after
             // what is left of the delay.
             let s = &mut self.structures[i];
@@ -2353,14 +2887,26 @@ impl World {
                 s.burst_left = w.burst.max(1);
             }
             s.burst_left -= 1;
-            s.cooldown = if s.burst_left > 0 { w.burst_gap } else { w.delay.saturating_sub((w.burst.max(1) - 1) * w.burst_gap).max(1) };
+            s.cooldown = if s.burst_left > 0 {
+                w.burst_gap
+            } else {
+                w.delay
+                    .saturating_sub((w.burst.max(1) - 1) * w.burst_gap)
+                    .max(1)
+            };
             self.structures[i].target = Some(match target {
-                Target::Structure(j) => Aim::Structure(self.structures.get(j).map(|t| t.id).unwrap_or(0)),
+                Target::Structure(j) => {
+                    Aim::Structure(self.structures.get(j).map(|t| t.id).unwrap_or(0))
+                }
                 Target::Unit(j) => Aim::Unit(j),
                 Target::Bridge(c) => Aim::Bridge(c),
             });
             self.last_shots.push((i, target));
-            let (kind, from, owner) = (self.structures[i].kind.clone(), self.structures[i].centre(), self.structures[i].owner);
+            let (kind, from, owner) = (
+                self.structures[i].kind.clone(),
+                self.structures[i].centre(),
+                self.structures[i].owner,
+            );
             let hit = match target {
                 Target::Structure(j) => self.structures.get(j).map(|t| t.centre()),
                 Target::Unit(j) => self.units.get(j).map(|u| u.cell()),
@@ -2380,13 +2926,28 @@ impl World {
                             continue;
                         }
                     }
-                    let dmg = if self.units[j].is_air { w.air_damage } else { w.damage };
+                    let dmg = if self.units[j].is_air {
+                        w.air_damage
+                    } else {
+                        w.damage
+                    };
                     self.damage_unit_by(j, dmg, Some(owner), scripts);
                 }
                 Target::Bridge(c) => self.shoot_bridge(c, w.damage, scripts),
             }
-            if let (Some(at), Some(sh)) = (hit, self.cfg.combat.shrapnel.get(&kind.to_lowercase()).cloned()) {
-                self.splinter(at, owner, w.damage * sh.percent / 100, sh.range, sh.chance, target, scripts);
+            if let (Some(at), Some(sh)) = (
+                hit,
+                self.cfg.combat.shrapnel.get(&kind.to_lowercase()).cloned(),
+            ) {
+                self.splinter(
+                    at,
+                    owner,
+                    w.damage * sh.percent / 100,
+                    sh.range,
+                    sh.chance,
+                    target,
+                    scripts,
+                );
             }
         }
         for s in &mut self.structures {
@@ -2398,11 +2959,15 @@ impl World {
     /// nearest temple. Fails if there is no temple, the geyser is empty, or the
     /// geyser cannot be reached.
     pub fn order_harvest(&mut self, unit: usize, geyser: usize) -> bool {
-        let Some(g) = self.structures.get(geyser) else { return false };
+        let Some(g) = self.structures.get(geyser) else {
+            return false;
+        };
         if g.stock <= 0 {
             return false;
         }
-        let Some(u) = self.units.get(unit).filter(|u| u.alive) else { return false };
+        let Some(u) = self.units.get(unit).filter(|u| u.alive) else {
+            return false;
+        };
         let from = u.cell();
         let owner = u.owner;
         let Some(temple) = self
@@ -2418,19 +2983,32 @@ impl World {
         if !self.walk_to_adjacent(unit, geyser) {
             return false;
         }
-        self.units[unit].task = Task::Harvest { geyser, temple, carrying: 0, work: 0 };
+        self.units[unit].task = Task::Harvest {
+            geyser,
+            temple,
+            carrying: 0,
+            work: 0,
+        };
         true
     }
 
     /// Path a unit to the nearest reachable cell next to a structure.
     fn walk_to_adjacent(&mut self, unit: usize, structure: usize) -> bool {
-        let Some(from) = self.units.get(unit).map(|u| u.cell()) else { return false };
-        let Some(s) = self.structures.get(structure) else { return false };
+        let Some(from) = self.units.get(unit).map(|u| u.cell()) else {
+            return false;
+        };
+        let Some(s) = self.structures.get(structure) else {
+            return false;
+        };
         if s.is_adjacent(from) {
             self.units[unit].path.clear();
             return true;
         }
-        let mut targets: Vec<Cell> = s.adjacent_cells().into_iter().filter(|&c| self.can_stand(unit, c) && self.standing_on(c, Some(unit)).is_none()).collect();
+        let mut targets: Vec<Cell> = s
+            .adjacent_cells()
+            .into_iter()
+            .filter(|&c| self.can_stand(unit, c) && self.standing_on(c, Some(unit)).is_none())
+            .collect();
         targets.sort_by_key(|c| (c.x - from.x).abs() + (c.y - from.y).abs());
         for t in targets {
             if self.order_move(unit, t) {
@@ -2451,8 +3029,14 @@ impl World {
             let at = u.cell();
             // A captured priest of an ally, carried home: set free on the
             // carrier's own island, healed, and safe from capture again.
-            if let Some(p) = u.carrying.filter(|&p| self.units.get(p).is_some_and(|p| !self.hostile(p.owner, u.owner))) {
-                let home = self.island_at(at).is_some_and(|i| self.island_owners.get(i).copied().flatten() == Some(u.owner));
+            if let Some(p) = u.carrying.filter(|&p| {
+                self.units
+                    .get(p)
+                    .is_some_and(|p| !self.hostile(p.owner, u.owner))
+            }) {
+                let home = self
+                    .island_at(at)
+                    .is_some_and(|i| self.island_owners.get(i).copied().flatten() == Some(u.owner));
                 if home {
                     let (kind, owner) = (self.units[p].kind.clone(), self.units[p].owner);
                     self.units[i].carrying = None;
@@ -2478,14 +3062,21 @@ impl World {
                         continue;
                     }
                     let pc = p.cell();
-                    let adjacent = pc == at || [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| at.offset(dx, dy) == pc);
+                    let adjacent = pc == at
+                        || [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                            .iter()
+                            .any(|&(dx, dy)| at.offset(dx, dy) == pc);
                     if adjacent {
                         self.units[priest].carried_by = Some(i);
                         self.units[priest].floating = false;
                         self.units[priest].task = Task::Idle;
                         self.units[i].carrying = Some(priest);
                         self.units[i].task = Task::Idle;
-                        let (kind, owner, whose) = (self.units[priest].kind.clone(), self.units[i].owner, self.units[priest].owner);
+                        let (kind, owner, whose) = (
+                            self.units[priest].kind.clone(),
+                            self.units[i].owner,
+                            self.units[priest].owner,
+                        );
                         self.emit(EventKind::Pickup, &kind, pc, owner);
                         self.emit(EventKind::PriestCaptured, &kind, pc, whose);
                     } else if !self.walk_next_to(i, pc) {
@@ -2514,7 +3105,12 @@ impl World {
                 }
                 Task::Sacrifice { altar } => {
                     let owner = u.owner;
-                    let (Some(a), Some(p)) = (self.structures.get(altar).filter(|a| a.is_altar && a.owner == u.owner && a.complete()), u.carrying) else {
+                    let (Some(a), Some(p)) = (
+                        self.structures
+                            .get(altar)
+                            .filter(|a| a.is_altar && a.owner == u.owner && a.complete()),
+                        u.carrying,
+                    ) else {
                         self.units[i].task = Task::Idle;
                         continue;
                     };
@@ -2530,7 +3126,9 @@ impl World {
                         // The Furies have something to offer: a unit at the
                         // Altar's level, or a higher Altar. Otherwise
                         // everything is known: the Rank rises instead.
-                        if !self.knowledge_choices(owner).is_empty() || self.altar_level(owner) < self.cfg.knowledge.altar_levels {
+                        if !self.knowledge_choices(owner).is_empty()
+                            || self.altar_level(owner) < self.cfg.knowledge.altar_levels
+                        {
                             self.pending_knowledge.push(owner);
                         } else {
                             self.rank_up(owner);
@@ -2546,8 +3144,17 @@ impl World {
                 }
                 _ => {}
             }
-            let Task::Harvest { geyser, temple, carrying, work } = u.task else { continue };
-            let (Some(g), Some(t)) = (self.structures.get(geyser), self.structures.get(temple)) else {
+            let Task::Harvest {
+                geyser,
+                temple,
+                carrying,
+                work,
+            } = u.task
+            else {
+                continue;
+            };
+            let (Some(g), Some(t)) = (self.structures.get(geyser), self.structures.get(temple))
+            else {
                 self.units[i].task = Task::Idle;
                 continue;
             };
@@ -2564,7 +3171,12 @@ impl World {
                     self.units[i].task = Task::Idle;
                 } else if g.is_adjacent(at) {
                     if work + 1 < work_ticks {
-                        self.units[i].task = Task::Harvest { geyser, temple, carrying, work: work + 1 };
+                        self.units[i].task = Task::Harvest {
+                            geyser,
+                            temple,
+                            carrying,
+                            work: work + 1,
+                        };
                     } else {
                         let take = self.cfg.economy.nugget_power.min(g.stock);
                         self.structures[geyser].stock -= take;
@@ -2572,8 +3184,17 @@ impl World {
                             self.structures[geyser].kind = "emptygeyser".into();
                             self.structure_version += 1;
                         }
-                        self.units[i].task = Task::Harvest { geyser, temple, carrying: take, work: 0 };
-                        let (kind, centre, owner) = (self.structures[geyser].kind.clone(), self.structures[geyser].centre(), self.units[i].owner);
+                        self.units[i].task = Task::Harvest {
+                            geyser,
+                            temple,
+                            carrying: take,
+                            work: 0,
+                        };
+                        let (kind, centre, owner) = (
+                            self.structures[geyser].kind.clone(),
+                            self.structures[geyser].centre(),
+                            self.units[i].owner,
+                        );
                         self.emit(EventKind::Harvested, &kind, centre, owner);
                         // The unit's own pick-up sound, a Golem's grunt.
                         let kind = self.units[i].kind.clone();
@@ -2587,7 +3208,12 @@ impl World {
                 }
             } else if t.is_adjacent(at) {
                 if work + 1 < work_ticks {
-                    self.units[i].task = Task::Harvest { geyser, temple, carrying, work: work + 1 };
+                    self.units[i].task = Task::Harvest {
+                        geyser,
+                        temple,
+                        carrying,
+                        work: work + 1,
+                    };
                 } else {
                     let owner = self.units[i].owner;
                     let slot = self.slot(owner);
@@ -2595,7 +3221,16 @@ impl World {
                     let kind = self.units[i].kind.clone();
                     self.emit(EventKind::Dropped, &kind, at, owner);
                     let more = self.structures[geyser].stock > 0;
-                    self.units[i].task = if more { Task::Harvest { geyser, temple, carrying: 0, work: 0 } } else { Task::Idle };
+                    self.units[i].task = if more {
+                        Task::Harvest {
+                            geyser,
+                            temple,
+                            carrying: 0,
+                            work: 0,
+                        }
+                    } else {
+                        Task::Idle
+                    };
                     if more && !self.walk_to_adjacent(i, geyser) {
                         self.units[i].waited = wait;
                     }
@@ -2609,7 +3244,14 @@ impl World {
     /// Order a unit to walk to `cell` along the cheapest walkable path.
     /// Returns `false` if the cell is unreachable.
     pub fn order_move(&mut self, unit: usize, cell: Cell) -> bool {
-        let Some(from) = self.units.get(unit).filter(|u| u.alive && !u.stunned && !u.floating && !u.held() && u.carried_by.is_none()).map(|u| u.cell()) else { return false };
+        let Some(from) = self
+            .units
+            .get(unit)
+            .filter(|u| u.alive && !u.stunned && !u.floating && !u.held() && u.carried_by.is_none())
+            .map(|u| u.cell())
+        else {
+            return false;
+        };
         if self.units[unit].is_air {
             // Flyers cross the sky in a straight line.
             let sub = self.subcell();
@@ -2618,7 +3260,9 @@ impl World {
             u.path.push_back(Pos::cell_centre(cell, sub));
             return true;
         }
-        let Some(path) = find_path_costed(from, cell, |c| self.walk_cost(c)) else { return false };
+        let Some(path) = find_path_costed(from, cell, |c| self.walk_cost(c)) else {
+            return false;
+        };
         let sub = self.subcell();
         let u = &mut self.units[unit];
         u.path = path.into_iter().map(|c| Pos::cell_centre(c, sub)).collect();
@@ -2636,19 +3280,35 @@ impl World {
         }
         let ok = self.order_move(unit, cell);
         if ok {
-            let (kind, at, owner) = (self.units[unit].kind.clone(), self.units[unit].cell(), self.units[unit].owner);
+            let (kind, at, owner) = (
+                self.units[unit].kind.clone(),
+                self.units[unit].cell(),
+                self.units[unit].owner,
+            );
             self.emit(EventKind::Moved, &kind, at, owner);
         }
         ok
     }
 
     fn emit(&mut self, what: EventKind, kind: &str, at: Cell, owner: u8) {
-        self.events.push(Event { what, kind: kind.to_string(), at, owner, amount: 0 });
+        self.events.push(Event {
+            what,
+            kind: kind.to_string(),
+            at,
+            owner,
+            amount: 0,
+        });
     }
 
     fn emit_earned(&mut self, kind: &str, at: Cell, owner: u8, amount: i32) {
         if amount > 0 {
-            self.events.push(Event { what: EventKind::Earned, kind: kind.to_string(), at, owner, amount });
+            self.events.push(Event {
+                what: EventKind::Earned,
+                kind: kind.to_string(),
+                at,
+                owner,
+                amount,
+            });
         }
     }
 
@@ -2681,15 +3341,23 @@ impl World {
     fn run_air_bases(&mut self) {
         let respawn = self.cfg.ticks(self.cfg.air.respawn_seconds);
         for i in 0..self.structures.len() {
-            let Some(kind) = self.structures[i].launches.clone() else { continue };
-            if !self.structures[i].complete() || self.structures[i].flyer.is_some_and(|f| self.units.get(f).is_some_and(|u| u.alive)) {
+            let Some(kind) = self.structures[i].launches.clone() else {
+                continue;
+            };
+            if !self.structures[i].complete()
+                || self.structures[i]
+                    .flyer
+                    .is_some_and(|f| self.units.get(f).is_some_and(|u| u.alive))
+            {
                 continue;
             }
             if self.structures[i].respawn > 0 {
                 self.structures[i].respawn -= 1;
                 continue;
             }
-            let Some(rules) = self.types.get(&kind).cloned() else { continue };
+            let Some(rules) = self.types.get(&kind).cloned() else {
+                continue;
+            };
             let (centre, owner) = (self.structures[i].centre(), self.structures[i].owner);
             if let Some(u) = self.spawn_unit_for(owner, &kind, &rules, centre) {
                 self.units[u].base = Some(i);
@@ -2714,7 +3382,9 @@ impl World {
             }
             let attacker = self.cfg.air.attackers.get(&u.kind).cloned();
             let (at, owner, kind) = (u.cell(), u.owner, u.kind.clone());
-            let base = u.base.filter(|&b| self.structures.get(b).is_some_and(|s| s.flyer == Some(i)));
+            let base = u
+                .base
+                .filter(|&b| self.structures.get(b).is_some_and(|s| s.flyer == Some(i)));
             let refuels = attacker.as_ref().is_some_and(|a| a.refuels);
             if self.units[i].cooldown > 0 {
                 self.units[i].cooldown -= 1;
@@ -2746,7 +3416,9 @@ impl World {
                 }
                 continue;
             }
-            if attacker.as_ref().is_some_and(|a| a.cracks_bridges) && self.bridge_state(at) == Some(BridgeState::Normal) {
+            if attacker.as_ref().is_some_and(|a| a.cracks_bridges)
+                && self.bridge_state(at) == Some(BridgeState::Normal)
+            {
                 self.crack_bridge(at);
             }
             let origin = base.map(|b| self.structures[b].centre()).unwrap_or(at);
@@ -2757,16 +3429,33 @@ impl World {
                 if !self.hostile(t.owner, owner) || t.max_hp == 0 || t.distance_to(origin) > range {
                     continue;
                 }
-                let Ok(Some(key)) = scripts.air_target_priority(t.distance_to(at) as i64, false, false, hunts) else { continue };
+                let Ok(Some(key)) =
+                    scripts.air_target_priority(t.distance_to(at) as i64, false, false, hunts)
+                else {
+                    continue;
+                };
                 if best.as_ref().is_none_or(|b| b.0 < key) {
                     best = Some((key, Target::Structure(j), t.centre()));
                 }
             }
             for (j, v) in self.units.iter().enumerate() {
-                if !v.alive || !self.hostile(v.owner, owner) || v.is_air || v.carried_by.is_some() || v.invisible > 0 || near(v.cell(), origin) > range {
+                if !v.alive
+                    || !self.hostile(v.owner, owner)
+                    || v.is_air
+                    || v.carried_by.is_some()
+                    || v.invisible > 0
+                    || near(v.cell(), origin) > range
+                {
                     continue;
                 }
-                let Ok(Some(key)) = scripts.air_target_priority(near(v.cell(), at) as i64, true, v.is_transport, hunts) else { continue };
+                let Ok(Some(key)) = scripts.air_target_priority(
+                    near(v.cell(), at) as i64,
+                    true,
+                    v.is_transport,
+                    hunts,
+                ) else {
+                    continue;
+                };
                 if best.as_ref().is_none_or(|b| b.0 < key) {
                     best = Some((key, Target::Unit(j), v.cell()));
                 }
@@ -2808,7 +3497,9 @@ impl World {
 
 /// Convert a type's `speed` property (cells per second) to fixed-point steps per tick.
 pub fn speed_per_tick(cfg: &Config, cells_per_second: f64) -> i32 {
-    ((cells_per_second * cfg.walking.subcell as f64) / cfg.sim.tick_hz as f64).round().max(1.0) as i32
+    ((cells_per_second * cfg.walking.subcell as f64) / cfg.sim.tick_hz as f64)
+        .round()
+        .max(1.0) as i32
 }
 
 #[cfg(test)]
@@ -2822,7 +3513,8 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 8, 4), 0);
         let speed = speed_per_tick(&w.cfg, 1.0);
         let sub = w.subcell();
-        w.units.push(Unit::new("priest", Cell::new(0, 1), speed, sub));
+        w.units
+            .push(Unit::new("priest", Cell::new(0, 1), speed, sub));
         w
     }
 
@@ -2832,7 +3524,11 @@ mod tests {
     const PIECE_SLOTS: usize = 4;
 
     fn rules(foot: i32) -> TypeRules {
-        TypeRules { foot_x: foot, foot_y: foot, ..TypeRules::plain() }
+        TypeRules {
+            foot_x: foot,
+            foot_y: foot,
+            ..TypeRules::plain()
+        }
     }
 
     #[test]
@@ -2852,7 +3548,8 @@ mod tests {
     fn walks_around_a_blocking_structure() {
         let mut w = world();
         // A 1x4 wall at x=4 covering the whole island height.
-        w.structures.push(Structure::new("wall", Cell::new(4, 3), 1, 4, Walk::Blocked));
+        w.structures
+            .push(Structure::new("wall", Cell::new(4, 3), 1, 4, Walk::Blocked));
         assert!(!w.is_walkable(Cell::new(4, 2)));
         assert!(!w.order_move(0, Cell::new(7, 1)), "wall seals the island");
         w.structures[0].foot_y = 3; // open a gap at y=0
@@ -2866,14 +3563,23 @@ mod tests {
             }
         }
         assert_eq!(w.units[0].cell(), Cell::new(7, 1));
-        assert!(visited.iter().all(|&c| w.is_walkable(c)), "never stood on the wall");
+        assert!(
+            visited.iter().all(|&c| w.is_walkable(c)),
+            "never stood on the wall"
+        );
         assert!(visited.contains(&Cell::new(4, 0)), "went through the gap");
     }
 
     #[test]
     fn avoided_structures_are_passable_but_costly() {
         let mut w = world();
-        w.structures.push(Structure::new("factory", Cell::new(4, 3), 1, 4, Walk::Avoid));
+        w.structures.push(Structure::new(
+            "factory",
+            Cell::new(4, 3),
+            1,
+            4,
+            Walk::Avoid,
+        ));
         assert_eq!(w.walk_cost(Cell::new(4, 2)), Some(w.cfg.walking.avoid_cost));
         assert!(w.order_move(0, Cell::new(7, 1)), "still reachable");
     }
@@ -2882,19 +3588,39 @@ mod tests {
     fn drop_rules() {
         let mut w = world();
         let r = rules(2);
-        assert_eq!(w.can_drop(&r, Cell::new(9, 3)), Err(DropError::NotGround(Cell::new(9, 3))));
-        assert_eq!(w.can_drop(&r, Cell::new(1, 1)), Err(DropError::OnRim(Cell::new(0, 1))), "island edge is rim");
+        assert_eq!(
+            w.can_drop(&r, Cell::new(9, 3)),
+            Err(DropError::NotGround(Cell::new(9, 3)))
+        );
+        assert_eq!(
+            w.can_drop(&r, Cell::new(1, 1)),
+            Err(DropError::OnRim(Cell::new(0, 1))),
+            "island edge is rim"
+        );
         w.units.push(Unit::new("golem", Cell::new(2, 1), 9, 256));
-        assert_eq!(w.can_drop(&r, Cell::new(3, 2)), Err(DropError::UnitInTheWay(Cell::new(2, 1))));
+        assert_eq!(
+            w.can_drop(&r, Cell::new(3, 2)),
+            Err(DropError::UnitInTheWay(Cell::new(2, 1)))
+        );
         w.units.pop();
-        assert_eq!(w.can_drop(&r, Cell::new(7, 3)), Err(DropError::OnRim(Cell::new(7, 3))), "rectangle edge is rim");
-        let rim_ok = TypeRules { may_drop_on_rim: true, ..rules(2) };
+        assert_eq!(
+            w.can_drop(&r, Cell::new(7, 3)),
+            Err(DropError::OnRim(Cell::new(7, 3))),
+            "rectangle edge is rim"
+        );
+        let rim_ok = TypeRules {
+            may_drop_on_rim: true,
+            ..rules(2)
+        };
         assert!(w.can_drop(&rim_ok, Cell::new(7, 3)).is_ok());
         // Interior 2x2 at (3,2) covers (2..3, 1..2): all filled cells.
         let i = w.drop_structure("thing", &r, Cell::new(3, 2)).unwrap();
         assert_eq!(w.structures[i].cells().count(), 4);
         assert_eq!(w.structure_version, 1);
-        assert_eq!(w.can_drop(&r, Cell::new(3, 2)), Err(DropError::Occupied(Cell::new(3, 2))));
+        assert_eq!(
+            w.can_drop(&r, Cell::new(3, 2)),
+            Err(DropError::Occupied(Cell::new(3, 2)))
+        );
     }
 
     #[test]
@@ -2906,7 +3632,11 @@ mod tests {
         assert!(w.place_bridge(Cell::new(9, 1)));
         assert!(w.place_bridge(Cell::new(9, 0)));
         assert_eq!(w.bridge_version, 3);
-        assert_eq!(w.bridge_connections(Cell::new(8, 1)), 2 | 8, "east to bridge, west to island");
+        assert_eq!(
+            w.bridge_connections(Cell::new(8, 1)),
+            2 | 8,
+            "east to bridge, west to island"
+        );
         assert_eq!(w.bridge_connections(Cell::new(9, 1)), 1 | 8);
         assert_eq!(w.bridge_connections(Cell::new(9, 0)), 4);
         assert!(w.is_walkable(Cell::new(9, 0)));
@@ -2917,13 +3647,22 @@ mod tests {
     fn pieces_attach_to_island_edges_and_open_ends_only() {
         let mut w = world();
         let three_east = [Cell::new(8, 1), Cell::new(9, 1), Cell::new(10, 1)];
-        assert_eq!(w.can_place_piece(&[Cell::new(7, 1), Cell::new(8, 1)]), Err(PieceError::NotSky(Cell::new(7, 1))));
-        assert_eq!(w.can_place_piece(&[Cell::new(10, 1), Cell::new(11, 1)]), Err(PieceError::NoAttachment));
+        assert_eq!(
+            w.can_place_piece(&[Cell::new(7, 1), Cell::new(8, 1)]),
+            Err(PieceError::NotSky(Cell::new(7, 1)))
+        );
+        assert_eq!(
+            w.can_place_piece(&[Cell::new(10, 1), Cell::new(11, 1)]),
+            Err(PieceError::NoAttachment)
+        );
         w.place_piece(&three_east).unwrap();
         assert!(w.is_open_end(Cell::new(10, 1)));
         assert!(!w.is_open_end(Cell::new(9, 1)), "connected on both sides");
         // Attaching to the side of a bridge cell is not allowed, only to an open end or island edge.
-        assert_eq!(w.can_place_piece(&[Cell::new(9, 0)]), Err(PieceError::NoAttachment));
+        assert_eq!(
+            w.can_place_piece(&[Cell::new(9, 0)]),
+            Err(PieceError::NoAttachment)
+        );
         assert!(w.place_piece(&[Cell::new(11, 1), Cell::new(11, 0)]).is_ok());
         assert_eq!(w.bridges.len(), 5);
     }
@@ -2934,32 +3673,67 @@ mod tests {
         for x in 8..14 {
             assert!(w.place_bridge(Cell::new(x, 1)));
         }
-        let golem = TypeRules { is_unit: true, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            ..TypeRules::plain()
+        };
         let far = w.spawn_unit("sunwalker", &golem, Cell::new(13, 1)).unwrap();
         assert!(w.crack_bridge(Cell::new(10, 1)));
         assert!(w.harden_bridge(Cell::new(11, 1)));
         assert!(!w.crack_bridge(Cell::new(11, 1)), "hard cells do not crack");
         assert!(w.destroy_bridge(Cell::new(9, 1)));
-        assert!(!w.is_bridge(Cell::new(10, 1)), "cracked neighbour collapsed with the shock");
-        assert_eq!(w.bridge_state(Cell::new(11, 1)), Some(BridgeState::Hard), "hard cells do not crack");
-        assert_eq!(w.bridge_state(Cell::new(12, 1)), Some(BridgeState::Normal), "unsupported cells hold sound for a while");
+        assert!(
+            !w.is_bridge(Cell::new(10, 1)),
+            "cracked neighbour collapsed with the shock"
+        );
+        assert_eq!(
+            w.bridge_state(Cell::new(11, 1)),
+            Some(BridgeState::Hard),
+            "hard cells do not crack"
+        );
+        assert_eq!(
+            w.bridge_state(Cell::new(12, 1)),
+            Some(BridgeState::Normal),
+            "unsupported cells hold sound for a while"
+        );
         assert!(w.is_bridge(Cell::new(8, 1)), "still attached to the island");
-        let (hold, crumble, step) = (w.cfg.ticks(w.cfg.bridges.hold_seconds), CRUMBLE_TICKS, w.cfg.ticks(w.cfg.bridges.section_seconds));
+        let (hold, crumble, step) = (
+            w.cfg.ticks(w.cfg.bridges.hold_seconds),
+            CRUMBLE_TICKS,
+            w.cfg.ticks(w.cfg.bridges.section_seconds),
+        );
         for _ in 0..hold {
             w.step(&test_scripts());
         }
-        assert_eq!(w.bridge_state(Cell::new(12, 1)), Some(BridgeState::Cracked), "then they crack");
-        assert_eq!(w.bridge_state(Cell::new(11, 1)), Some(BridgeState::Hard), "hard cells still do not");
-        assert!(w.units[far].alive, "the golem stands on a cracked bridge for now");
+        assert_eq!(
+            w.bridge_state(Cell::new(12, 1)),
+            Some(BridgeState::Cracked),
+            "then they crack"
+        );
+        assert_eq!(
+            w.bridge_state(Cell::new(11, 1)),
+            Some(BridgeState::Hard),
+            "hard cells still do not"
+        );
+        assert!(
+            w.units[far].alive,
+            "the golem stands on a cracked bridge for now"
+        );
         for _ in 0..crumble {
             w.step(&test_scripts());
         }
         // Three cells hang loose, (11..13, 1): one section, the break at (11, 1).
-        assert!(!w.is_bridge(Cell::new(11, 1)), "hard but unsupported: it crumbled");
+        assert!(
+            !w.is_bridge(Cell::new(11, 1)),
+            "hard but unsupported: it crumbled"
+        );
         assert!(!w.is_bridge(Cell::new(13, 1)));
         assert!(!w.units[far].alive, "the golem fell with the bridge");
         let _ = step;
-        assert!(!w.order_move(far, Cell::new(1, 1)), "dead units take no orders");
+        assert!(
+            !w.order_move(far, Cell::new(1, 1)),
+            "dead units take no orders"
+        );
         assert!(w.doomed.is_empty());
     }
 
@@ -2972,15 +3746,31 @@ mod tests {
             assert!(w.place_bridge(Cell::new(x, 1)));
         }
         assert!(w.destroy_bridge(Cell::new(8, 1)));
-        let (hold, crumble, step) = (w.cfg.ticks(w.cfg.bridges.hold_seconds), CRUMBLE_TICKS, w.cfg.ticks(w.cfg.bridges.section_seconds));
+        let (hold, crumble, step) = (
+            w.cfg.ticks(w.cfg.bridges.hold_seconds),
+            CRUMBLE_TICKS,
+            w.cfg.ticks(w.cfg.bridges.section_seconds),
+        );
         assert_eq!(w.cfg.bridges.section_cells, 3);
-        let standing = |w: &World| (9..17).filter(|&x| w.is_bridge(Cell::new(x, 1))).collect::<Vec<i32>>();
+        let standing = |w: &World| {
+            (9..17)
+                .filter(|&x| w.is_bridge(Cell::new(x, 1)))
+                .collect::<Vec<i32>>()
+        };
         for _ in 0..hold + crumble - 1 {
             w.step(&scripts);
         }
-        assert_eq!(standing(&w), (9..17).collect::<Vec<_>>(), "all eight still hang there, cracked");
+        assert_eq!(
+            standing(&w),
+            (9..17).collect::<Vec<_>>(),
+            "all eight still hang there, cracked"
+        );
         w.step(&scripts);
-        assert_eq!(standing(&w), (12..17).collect::<Vec<_>>(), "the section next to the break goes first");
+        assert_eq!(
+            standing(&w),
+            (12..17).collect::<Vec<_>>(),
+            "the section next to the break goes first"
+        );
         for _ in 0..step {
             w.step(&scripts);
         }
@@ -3009,7 +3799,11 @@ mod tests {
             w.step(&scripts);
         }
         assert!((9..14).all(|x| w.is_bridge(Cell::new(x, 1))), "saved");
-        assert_eq!(w.bridge_state(Cell::new(10, 1)), Some(BridgeState::Cracked), "but the cracks stay");
+        assert_eq!(
+            w.bridge_state(Cell::new(10, 1)),
+            Some(BridgeState::Cracked),
+            "but the cracks stay"
+        );
     }
 
     #[test]
@@ -3018,24 +3812,47 @@ mod tests {
         for x in 8..10 {
             assert!(w.place_bridge(Cell::new(x, 1)));
         }
-        let cannon = TypeRules { foot_x: 3, foot_y: 3, creates_island: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        let cannon = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            creates_island: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
         // Footprint (10..12, 0..2) in the sky, touching the open end at (9,1).
         assert_eq!(w.can_drop(&cannon, Cell::new(12, 2)), Ok(()));
         // Overlapping the bridge itself is refused, as is floating away from any end.
-        assert_eq!(w.can_drop(&cannon, Cell::new(11, 2)), Err(DropError::NotGround(Cell::new(9, 1))));
-        assert_eq!(w.can_drop(&cannon, Cell::new(16, 2)), Err(DropError::NotAtBridgeEnd));
+        assert_eq!(
+            w.can_drop(&cannon, Cell::new(11, 2)),
+            Err(DropError::NotGround(Cell::new(9, 1)))
+        );
+        assert_eq!(
+            w.can_drop(&cannon, Cell::new(16, 2)),
+            Err(DropError::NotAtBridgeEnd)
+        );
         // On the island it is fine too, but not half on and half off.
         assert_eq!(w.can_drop(&cannon, Cell::new(3, 2)), Ok(()));
-        assert_eq!(w.can_drop(&cannon, Cell::new(8, 2)), Err(DropError::Straddling(Cell::new(8, 2))));
-        w.drop_structure("suncannon", &cannon, Cell::new(12, 2)).unwrap();
+        assert_eq!(
+            w.can_drop(&cannon, Cell::new(8, 2)),
+            Err(DropError::Straddling(Cell::new(8, 2)))
+        );
+        w.drop_structure("suncannon", &cannon, Cell::new(12, 2))
+            .unwrap();
         assert_eq!(w.platforms.len(), 9);
         assert!(w.is_land(Cell::new(10, 1)));
-        assert!(!w.is_open_end(Cell::new(9, 1)), "the bridge now leads onto the new island");
+        assert!(
+            !w.is_open_end(Cell::new(9, 1)),
+            "the bridge now leads onto the new island"
+        );
         // Blow the bridge: the platform and cannon fall at once, the stub crumbles later.
         assert!(w.destroy_bridge(Cell::new(8, 1)));
         assert!(w.platforms.is_empty(), "platform fell");
         assert!(w.structures.is_empty(), "cannon fell with it");
-        assert_eq!(w.bridge_state(Cell::new(9, 1)), Some(BridgeState::Normal), "it holds before it cracks");
+        assert_eq!(
+            w.bridge_state(Cell::new(9, 1)),
+            Some(BridgeState::Normal),
+            "it holds before it cracks"
+        );
         for _ in 0..w.cfg.ticks(w.cfg.bridges.hold_seconds) {
             w.step(&test_scripts());
         }
@@ -3049,11 +3866,18 @@ mod tests {
     #[test]
     fn buildings_need_island_ground() {
         let mut w = world();
-        let tree = TypeRules { foot_x: 2, foot_y: 2, ..TypeRules::plain() };
+        let tree = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            ..TypeRules::plain()
+        };
         for x in 8..10 {
             w.place_bridge(Cell::new(x, 1));
         }
-        assert_eq!(w.can_drop(&tree, Cell::new(9, 2)), Err(DropError::NotGround(Cell::new(9, 2))));
+        assert_eq!(
+            w.can_drop(&tree, Cell::new(9, 2)),
+            Err(DropError::NotGround(Cell::new(9, 2)))
+        );
         assert_eq!(w.can_drop(&tree, Cell::new(3, 2)), Ok(()));
     }
 
@@ -3076,15 +3900,40 @@ mod tests {
         for x in 8..10 {
             w.place_bridge(Cell::new(x, 1));
         }
-        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 500, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, cost: 100, ..TypeRules::plain() };
-        let g = w.drop_structure("geyser", &geyser, Cell::new(14, 4)).unwrap();
+        let geyser = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            cost: 500,
+            is_geyser: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            cost: 100,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .drop_structure("geyser", &geyser, Cell::new(14, 4))
+            .unwrap();
         assert_eq!(w.powers[0], 0, "geysers are free");
-        assert_eq!(w.drop_structure("residence", &temple, Cell::new(2, 2)), Err(DropError::NotEnoughPower { cost: 100, have: 0 }));
+        assert_eq!(
+            w.drop_structure("residence", &temple, Cell::new(2, 2)),
+            Err(DropError::NotEnoughPower { cost: 100, have: 0 })
+        );
         w.powers[0] = 100;
-        let t = w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let t = w
+            .drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         assert_eq!(w.powers[0], 0);
-        let golem = TypeRules { is_unit: true, speed: 3.0, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         let u = w.spawn_unit("sunwalker", &golem, Cell::new(4, 1)).unwrap();
         assert!(w.order_harvest(u, g));
         assert!(matches!(w.units[u].task, Task::Harvest { .. }));
@@ -3094,8 +3943,15 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(w.units[u].task, Task::Idle, "finished after the geyser ran dry");
-        assert_eq!(w.powers[0], 500, "all crystals delivered in trips of at most {NUGGET_POWER}");
+        assert_eq!(
+            w.units[u].task,
+            Task::Idle,
+            "finished after the geyser ran dry"
+        );
+        assert_eq!(
+            w.powers[0], 500,
+            "all crystals delivered in trips of at most {NUGGET_POWER}"
+        );
         assert_eq!(w.structures[g].stock, 0);
         assert_eq!(w.structures[g].kind, "emptygeyser");
         assert!(!w.order_harvest(u, g), "nothing left to harvest");
@@ -3109,11 +3965,33 @@ mod tests {
         for x in 8..10 {
             w.place_bridge(Cell::new(x, 1));
         }
-        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 400, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let g = w.drop_structure("geyser", &geyser, Cell::new(14, 4)).unwrap();
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
+        let geyser = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            cost: 400,
+            is_geyser: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .drop_structure("geyser", &geyser, Cell::new(14, 4))
+            .unwrap();
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         let u = w.spawn_unit("sunwalker", &golem, Cell::new(4, 1)).unwrap();
         assert!(w.order_harvest(u, g));
         // The way there falls before it gets across: it stops at the edge.
@@ -3122,9 +4000,15 @@ mod tests {
         assert!(w.destroy_bridge(Cell::new(9, 1)));
         for _ in 0..200 {
             w.step(&test_scripts());
-            assert!(w.is_ground(w.units[u].cell()), "never walks out over the gap");
+            assert!(
+                w.is_ground(w.units[u].cell()),
+                "never walks out over the gap"
+            );
         }
-        assert!(matches!(w.units[u].task, Task::Harvest { .. }), "still on the job while the bridge is down");
+        assert!(
+            matches!(w.units[u].task, Task::Harvest { .. }),
+            "still on the job while the bridge is down"
+        );
         assert_eq!(w.units[u].carried_crystals(), 0);
         for x in 8..10 {
             assert!(w.place_bridge(Cell::new(x, 1)));
@@ -3140,9 +4024,20 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(w.powers[0], 400, "delivered everything once the bridge was back");
-        assert_eq!(w.units[u].task, Task::Idle, "and stood down when the geyser ran dry");
-        assert_eq!(seen, (true, true), "the Golem's own pick-up and drop sounds");
+        assert_eq!(
+            w.powers[0], 400,
+            "delivered everything once the bridge was back"
+        );
+        assert_eq!(
+            w.units[u].task,
+            Task::Idle,
+            "and stood down when the geyser ran dry"
+        );
+        assert_eq!(
+            seen,
+            (true, true),
+            "the Golem's own pick-up and drop sounds"
+        );
     }
 
     #[test]
@@ -3150,61 +4045,155 @@ mod tests {
         let mut w = world();
         w.energy_enforced = true;
         w.powers[0] = 10_000;
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
         w.energy_enforced = false;
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.step(&test_scripts());
         w.energy_enforced = true;
         // Golems come from the Temple and refresh like anything else.
         w.cfg.production.temple_types = vec!["sunwalker".into()];
-        let golem = TypeRules { is_unit: true, refresh_seconds: 2.0, ..TypeRules::plain() };
-        w.place_unit_for(0, "sunwalker", &golem, Cell::new(5, 1)).unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            refresh_seconds: 2.0,
+            ..TypeRules::plain()
+        };
+        w.place_unit_for(0, "sunwalker", &golem, Cell::new(5, 1))
+            .unwrap();
         let again = w.place_unit_for(0, "sunwalker", &golem, Cell::new(6, 1));
-        assert_eq!(again, Err(DropError::Refreshing { ticks: w.cfg.ticks(2.0) }));
-        assert_eq!(w.refresh_left(0, "sunwalker").map(|s| s.ceil() as i64), Some(2));
-        assert!(w.refresh_left(1, "sunwalker").is_none(), "each owner waits for their own");
+        assert_eq!(
+            again,
+            Err(DropError::Refreshing {
+                ticks: w.cfg.ticks(2.0)
+            })
+        );
+        assert_eq!(
+            w.refresh_left(0, "sunwalker").map(|s| s.ceil() as i64),
+            Some(2)
+        );
+        assert!(
+            w.refresh_left(1, "sunwalker").is_none(),
+            "each owner waits for their own"
+        );
         let ticks = w.cfg.ticks(2.0);
         for _ in 0..ticks {
             w.step(&test_scripts());
         }
         assert!(w.refresh_left(0, "sunwalker").is_none());
-        w.place_unit_for(0, "sunwalker", &golem, Cell::new(6, 1)).unwrap();
+        w.place_unit_for(0, "sunwalker", &golem, Cell::new(6, 1))
+            .unwrap();
         // A type without a refresh time is never held back.
-        let free = TypeRules { is_unit: true, ..TypeRules::plain() };
+        let free = TypeRules {
+            is_unit: true,
+            ..TypeRules::plain()
+        };
         w.cfg.production.temple_types.push("priest".into());
-        w.place_unit_for(0, "priest", &free, Cell::new(7, 1)).unwrap();
-        w.place_unit_for(0, "priest", &free, Cell::new(7, 2)).unwrap();
+        w.place_unit_for(0, "priest", &free, Cell::new(7, 1))
+            .unwrap();
+        w.place_unit_for(0, "priest", &free, Cell::new(7, 2))
+            .unwrap();
     }
 
     #[test]
     fn a_sacrifice_offers_the_altar_level_units_or_an_upgrade() {
         let mut w = world();
-        w.register_type("windarcher", TypeRules { tech_bit: Some(7), level: 1, ..TypeRules::plain() });
-        w.register_type("windbattery", TypeRules { tech_bit: Some(4), level: 1, ..TypeRules::plain() });
-        w.register_type("thundercannon", TypeRules { tech_bit: Some(19), level: 2, ..TypeRules::plain() });
-        w.register_type("suncannon", TypeRules { level: 1, ..TypeRules::plain() });
-        assert_eq!(w.learn(0, "windarcher"), Err("no sacrifice awaits a choice".into()));
+        w.register_type(
+            "windarcher",
+            TypeRules {
+                tech_bit: Some(7),
+                level: 1,
+                ..TypeRules::plain()
+            },
+        );
+        w.register_type(
+            "windbattery",
+            TypeRules {
+                tech_bit: Some(4),
+                level: 1,
+                ..TypeRules::plain()
+            },
+        );
+        w.register_type(
+            "thundercannon",
+            TypeRules {
+                tech_bit: Some(19),
+                level: 2,
+                ..TypeRules::plain()
+            },
+        );
+        w.register_type(
+            "suncannon",
+            TypeRules {
+                level: 1,
+                ..TypeRules::plain()
+            },
+        );
+        assert_eq!(
+            w.learn(0, "windarcher"),
+            Err("no sacrifice awaits a choice".into())
+        );
         w.pending_knowledge.push(0);
-        assert_eq!(w.knowledge_choices(0), vec!["windarcher".to_string(), "windbattery".to_string()], "level one only, no bit-less types");
-        assert!(w.learn(0, "thundercannon").is_err(), "level two needs a raised Altar");
+        assert_eq!(
+            w.knowledge_choices(0),
+            vec!["windarcher".to_string(), "windbattery".to_string()],
+            "level one only, no bit-less types"
+        );
+        assert!(
+            w.learn(0, "thundercannon").is_err(),
+            "level two needs a raised Altar"
+        );
         assert_eq!(w.learn(0, "windarcher"), Ok(7));
         assert!(w.knows_tech(0, 7) && !w.pending_choice(0));
-        assert!(w.take_events().iter().any(|e| e.what == EventKind::Learned && e.kind == "windarcher"));
+        assert!(
+            w.take_events()
+                .iter()
+                .any(|e| e.what == EventKind::Learned && e.kind == "windarcher")
+        );
         w.pending_knowledge.push(0);
         assert_eq!(w.upgrade_altar(0), Ok(2));
         assert_eq!(w.altar_level(0), 2);
         w.pending_knowledge.push(0);
-        assert_eq!(w.knowledge_choices(0), vec!["windbattery".to_string(), "thundercannon".to_string()], "level two now on offer, lowest level first");
+        assert_eq!(
+            w.knowledge_choices(0),
+            vec!["windbattery".to_string(), "thundercannon".to_string()],
+            "level two now on offer, lowest level first"
+        );
         // The hook learns what is on offer before raising the Altar.
-        assert_eq!(w.auto_choose_knowledge(0, &test_scripts()).as_deref(), Some("windbattery"));
+        assert_eq!(
+            w.auto_choose_knowledge(0, &test_scripts()).as_deref(),
+            Some("windbattery")
+        );
         w.pending_knowledge.push(0);
-        assert_eq!(w.auto_choose_knowledge(0, &test_scripts()).as_deref(), Some("thundercannon"));
+        assert_eq!(
+            w.auto_choose_knowledge(0, &test_scripts()).as_deref(),
+            Some("thundercannon")
+        );
         w.pending_knowledge.push(0);
-        assert_eq!(w.auto_choose_knowledge(0, &test_scripts()).as_deref(), Some("upgrade"));
+        assert_eq!(
+            w.auto_choose_knowledge(0, &test_scripts()).as_deref(),
+            Some("upgrade")
+        );
         w.pending_knowledge.push(0);
-        assert_eq!(w.auto_choose_knowledge(0, &test_scripts()), None, "everything known and the Altar at the top");
-        assert!(!w.pending_choice(0), "a sacrifice with nothing to give is still spent");
-        assert_eq!(w.altar_level(1), 1, "other players keep their own Altar level");
+        assert_eq!(
+            w.auto_choose_knowledge(0, &test_scripts()),
+            None,
+            "everything known and the Altar at the top"
+        );
+        assert!(
+            !w.pending_choice(0),
+            "a sacrifice with nothing to give is still spent"
+        );
+        assert_eq!(
+            w.altar_level(1),
+            1,
+            "other players keep their own Altar level"
+        );
     }
 
     #[test]
@@ -3212,15 +4201,46 @@ mod tests {
         let mut w = world();
         // A geyser island across open sky, no bridge to it.
         w.push_island(IslandMap::rect(Cell::new(14, 0), 6, 6), 0);
-        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 400, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let g = w.drop_structure("geyser", &geyser, Cell::new(18, 4)).unwrap();
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
+        let geyser = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            cost: 400,
+            is_geyser: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .drop_structure("geyser", &geyser, Cell::new(18, 4))
+            .unwrap();
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         let walker = w.spawn_unit("sunwalker", &golem, Cell::new(4, 1)).unwrap();
         assert!(!w.order_harvest(walker, g), "a Golem cannot cross the sky");
-        let balloon = TypeRules { is_unit: true, is_transport: true, is_air: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
-        let b = w.spawn_unit("sunballoon", &balloon, Cell::new(4, 3)).unwrap();
+        let balloon = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            is_air: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let b = w
+            .spawn_unit("sunballoon", &balloon, Cell::new(4, 3))
+            .unwrap();
         assert!(w.order_harvest(b, g), "a Balloon needs no bridge");
         let mut carried = false;
         for _ in 0..9000 {
@@ -3238,16 +4258,42 @@ mod tests {
     #[test]
     fn only_a_share_of_shots_connect_with_a_cloud_floater() {
         let scripts = test_scripts();
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 400, range: 8, hp_per_sec: 12, damage_per_shot: 12, delay_between_shots: 1.0, air_attack: Some(AirAttack { air_range: 12, air_damage: 24, ground: true }), air_damage_per_shot: 24, ..TypeRules::plain() };
-        let floater = TypeRules { is_unit: true, is_transport: true, is_air: true, max_hit_points: 100_000, speed: 0.0, threat: 15, ..TypeRules::plain() };
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 400,
+            range: 8,
+            hp_per_sec: 12,
+            damage_per_shot: 12,
+            delay_between_shots: 1.0,
+            air_attack: Some(AirAttack {
+                air_range: 12,
+                air_damage: 24,
+                ground: true,
+            }),
+            air_damage_per_shot: 24,
+            ..TypeRules::plain()
+        };
+        let floater = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            is_air: true,
+            max_hit_points: 100_000,
+            speed: 0.0,
+            threat: 15,
+            ..TypeRules::plain()
+        };
         let hits_after = |chance: Option<f64>, ticks: u32| {
             let mut w = world();
             w.cfg.combat.hit_chance.clear();
             if let Some(c) = chance {
                 w.cfg.combat.hit_chance.insert("rainballoon".into(), c);
             }
-            w.drop_structure("sunarcher", &thrower, Cell::new(3, 2)).unwrap();
-            let f = w.spawn_unit_for(1, "rainballoon", &floater, Cell::new(6, 2)).unwrap();
+            w.drop_structure("sunarcher", &thrower, Cell::new(3, 2))
+                .unwrap();
+            let f = w
+                .spawn_unit_for(1, "rainballoon", &floater, Cell::new(6, 2))
+                .unwrap();
             for _ in 0..ticks {
                 w.step(&scripts);
             }
@@ -3255,11 +4301,21 @@ mod tests {
         };
         let ticks = w_ticks(60.0);
         let every = hits_after(None, ticks);
-        assert!(every >= 55, "a type not listed is hit by every shot: {every}");
+        assert!(
+            every >= 55,
+            "a type not listed is hit by every shot: {every}"
+        );
         assert_eq!(hits_after(Some(0.0), ticks), 0, "nothing connects at zero");
         let tenth = hits_after(Some(0.1), ticks);
-        assert!((1..=20).contains(&tenth), "about one in ten connects: {tenth} of {every}");
-        assert_eq!(hits_after(Some(0.1), ticks), tenth, "the seeded dice roll the same again");
+        assert!(
+            (1..=20).contains(&tenth),
+            "about one in ten connects: {tenth} of {every}"
+        );
+        assert_eq!(
+            hits_after(Some(0.1), ticks),
+            tenth,
+            "the seeded dice roll the same again"
+        );
     }
 
     fn w_ticks(seconds: f64) -> u32 {
@@ -3272,14 +4328,32 @@ mod tests {
         // The island is 8 wide: (7, 1) is its east rim; a piece at (8, 1) attaches there.
         let piece = [Cell::new(8, 1)];
         assert_eq!(w.can_place_piece(&piece), Ok(()));
-        let farm = TypeRules { foot_x: 1, foot_y: 1, is_edge_farm: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        let farm = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_edge_farm: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
         w.drop_structure("efarm", &farm, Cell::new(7, 1)).unwrap();
-        assert_eq!(w.can_place_piece(&piece), Err(PieceError::EdgeFarm(Cell::new(7, 1))));
-        assert_eq!(w.can_place_piece_for(0, &piece), Err(PieceError::EdgeFarm(Cell::new(7, 1))));
+        assert_eq!(
+            w.can_place_piece(&piece),
+            Err(PieceError::EdgeFarm(Cell::new(7, 1)))
+        );
+        assert_eq!(
+            w.can_place_piece_for(0, &piece),
+            Err(PieceError::EdgeFarm(Cell::new(7, 1)))
+        );
         // The rim cell below is unfarmed; a longer piece reaching it still attaches.
-        assert_eq!(w.can_place_piece(&[Cell::new(8, 1), Cell::new(8, 2)]), Ok(()));
+        assert_eq!(
+            w.can_place_piece(&[Cell::new(8, 1), Cell::new(8, 2)]),
+            Ok(())
+        );
         // Far from any land, the message is the usual one.
-        assert_eq!(w.can_place_piece(&[Cell::new(20, 20)]), Err(PieceError::NoAttachment));
+        assert_eq!(
+            w.can_place_piece(&[Cell::new(20, 20)]),
+            Err(PieceError::NoAttachment)
+        );
     }
 
     #[test]
@@ -3287,26 +4361,73 @@ mod tests {
         let scripts = test_scripts();
         let mut w = world();
         w.energy_enforced = false;
-        let flyer = TypeRules { is_unit: true, is_flyer: true, is_air: true, max_hit_points: 50, speed: 8.0, range: 30, hp_per_sec: 15, damage_per_shot: 15, delay_between_shots: 1.0, air_attack: Some(AirAttack { air_range: 0, air_damage: 0, ground: true }), ..TypeRules::plain() };
+        let flyer = TypeRules {
+            is_unit: true,
+            is_flyer: true,
+            is_air: true,
+            max_hit_points: 50,
+            speed: 8.0,
+            range: 30,
+            hp_per_sec: 15,
+            damage_per_shot: 15,
+            delay_between_shots: 1.0,
+            air_attack: Some(AirAttack {
+                air_range: 0,
+                air_damage: 0,
+                ground: true,
+            }),
+            ..TypeRules::plain()
+        };
         w.register_type("windflyer", flyer);
-        w.cfg.air.attackers.get_mut("windflyer").expect("the rules know the Dust Devil").life_seconds = Some(3.0);
-        let hydra = TypeRules { is_spell: true, spell_range: 30, cast_seconds: 0.1, cost: 0, spawns: 2, ..TypeRules::plain() };
+        w.cfg
+            .air
+            .attackers
+            .get_mut("windflyer")
+            .expect("the rules know the Dust Devil")
+            .life_seconds = Some(3.0);
+        let hydra = TypeRules {
+            is_spell: true,
+            spell_range: 30,
+            cast_seconds: 0.1,
+            cost: 0,
+            spawns: 2,
+            ..TypeRules::plain()
+        };
         w.register_type("bombtwister", hydra);
         w.powers[0] = 1000;
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         let u = w.spawn_unit("sunwalker", &golem, Cell::new(4, 1)).unwrap();
         w.units[u].spell = Some("bombtwister".into());
         w.order_cast(u).unwrap();
         for _ in 0..10 {
             w.step(&scripts);
         }
-        let devils: Vec<usize> = w.units.iter().enumerate().filter(|(_, x)| x.kind == "windflyer" && x.alive).map(|(i, _)| i).collect();
+        let devils: Vec<usize> = w
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| x.kind == "windflyer" && x.alive)
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(devils.len(), 2, "the Whirlwind's `spawns`");
-        assert!(devils.iter().all(|&i| w.units[i].owner == 0 && w.units[i].base.is_none()));
+        assert!(
+            devils
+                .iter()
+                .all(|&i| w.units[i].owner == 0 && w.units[i].base.is_none())
+        );
         for _ in 0..w.cfg.ticks(3.0) + 5 {
             w.step(&scripts);
         }
-        assert!(devils.iter().all(|&i| !w.units[i].alive), "no base to refuel at: they fall");
+        assert!(
+            devils.iter().all(|&i| !w.units[i].alive),
+            "no base to refuel at: they fall"
+        );
     }
 
     #[test]
@@ -3314,8 +4435,24 @@ mod tests {
         let mut w = world();
         w.energy_enforced = true;
         w.powers[0] = 100_000;
-        let energy = Some(crate::rules::EnergyNeed { theme: Theme::Sun, themed: 0, any: 0 });
-        let archer = TypeRules { tech_bit: Some(7), level: 1, foot_x: 1, foot_y: 1, max_hit_points: 400, range: 8, hp_per_sec: 12, damage_per_shot: 12, delay_between_shots: 1.0, energy: energy.clone(), ..TypeRules::plain() };
+        let energy = Some(crate::rules::EnergyNeed {
+            theme: Theme::Sun,
+            themed: 0,
+            any: 0,
+        });
+        let archer = TypeRules {
+            tech_bit: Some(7),
+            level: 1,
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 400,
+            range: 8,
+            hp_per_sec: 12,
+            damage_per_shot: 12,
+            delay_between_shots: 1.0,
+            energy: energy.clone(),
+            ..TypeRules::plain()
+        };
         w.register_type("windarcher", archer.clone());
         w.cfg.knowledge.altar_levels = 1;
         // Learn the one thing there is, then sacrifice again.
@@ -3323,12 +4460,32 @@ mod tests {
         assert_eq!(w.learn(0, "windarcher"), Ok(7));
         assert!(w.knowledge_choices(0).is_empty());
         w.structures.clear();
-        let golem = TypeRules { is_unit: true, is_transport: true, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            ..TypeRules::plain()
+        };
         w.energy_enforced = false;
-        let altar = TypeRules { foot_x: 1, foot_y: 1, is_altar: true, may_drop_on_rim: true, ..TypeRules::plain() };
+        let altar = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_altar: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
         let a = w.drop_structure("dais", &altar, Cell::new(3, 2)).unwrap();
         let carrier = w.spawn_unit("sunwalker", &golem, Cell::new(3, 3)).unwrap();
-        let victim = w.spawn_unit("priest", &TypeRules { is_unit: true, is_priest: true, ..TypeRules::plain() }, Cell::new(5, 3)).unwrap();
+        let victim = w
+            .spawn_unit(
+                "priest",
+                &TypeRules {
+                    is_unit: true,
+                    is_priest: true,
+                    ..TypeRules::plain()
+                },
+                Cell::new(5, 3),
+            )
+            .unwrap();
         w.units[victim].owner = 1;
         w.units[victim].carried_by = Some(carrier);
         w.units[carrier].carrying = Some(victim);
@@ -3337,76 +4494,158 @@ mod tests {
         w.step(&test_scripts());
         assert!(!w.units[victim].alive, "sacrificed");
         assert_eq!(w.rank(0), 1);
-        assert!(!w.knows_tech(0, 7) && w.altar_level(0) == 1, "the island is back at Level One");
+        assert!(
+            !w.knows_tech(0, 7) && w.altar_level(0) == 1,
+            "the island is back at Level One"
+        );
         assert!(!w.pending_choice(0));
         // Battle units placed now are a quarter tougher and harder-hitting.
         w.grant_tech(0, 7);
-        w.put_into_production(0, "windarcher", &archer, &test_scripts()).ok();
+        w.put_into_production(0, "windarcher", &archer, &test_scripts())
+            .ok();
         w.cfg.production.temple_types.clear();
         let before = w.structures.len();
         w.energy_enforced = false;
-        let i = w.drop_structure("windarcher", &archer, Cell::new(6, 2)).unwrap();
+        let i = w
+            .drop_structure("windarcher", &archer, Cell::new(6, 2))
+            .unwrap();
         assert_eq!(w.structures[i].max_hp, 400, "layout drops are not ranked");
         w.energy_enforced = true;
         let _ = before;
         w.pending_knowledge.clear();
-        let j = w.drop_structure_for(0, "windarcher", &archer, Cell::new(1, 1)).map_err(|e| e.to_string());
+        let j = w
+            .drop_structure_for(0, "windarcher", &archer, Cell::new(1, 1))
+            .map_err(|e| e.to_string());
         match j {
             Ok(j) => {
                 assert_eq!(w.structures[j].max_hp, 500);
                 assert_eq!(w.structures[j].weapon.map(|x| x.damage), Some(15));
             }
-            Err(e) => assert!(e.contains("Workshop") || e.contains("Energy") || e.contains("production"), "{e}"),
+            Err(e) => assert!(
+                e.contains("Workshop") || e.contains("Energy") || e.contains("production"),
+                "{e}"
+            ),
         }
-        assert_eq!(w.ranked(1, &archer, 400), 400, "another player's Rank is their own");
+        assert_eq!(
+            w.ranked(1, &archer, 400),
+            400,
+            "another player's Rank is their own"
+        );
     }
 
     fn fence_type(range: i32, hp_per_sec: i32) -> TypeRules {
-        TypeRules { foot_x: 1, foot_y: 1, is_fence: true, fence_range: range, fence_hp_per_sec: hp_per_sec, max_hit_points: 800, may_drop_on_rim: true, ..TypeRules::plain() }
+        TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_fence: true,
+            fence_range: range,
+            fence_hp_per_sec: hp_per_sec,
+            max_hit_points: 800,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        }
     }
 
     #[test]
     fn two_posts_in_line_raise_a_barrier_between_them() {
         let mut w = world();
         let acid = fence_type(40, 0);
-        w.drop_structure("rainfence", &acid, Cell::new(1, 2)).unwrap();
+        w.drop_structure("rainfence", &acid, Cell::new(1, 2))
+            .unwrap();
         assert!(w.fence_lines().is_empty(), "one post is no barrier");
-        w.drop_structure("rainfence", &acid, Cell::new(5, 2)).unwrap();
+        w.drop_structure("rainfence", &acid, Cell::new(5, 2))
+            .unwrap();
         let lines = w.fence_lines();
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].cells, vec![Cell::new(2, 2), Cell::new(3, 2), Cell::new(4, 2)]);
+        assert_eq!(
+            lines[0].cells,
+            vec![Cell::new(2, 2), Cell::new(3, 2), Cell::new(4, 2)]
+        );
         assert_eq!(lines[0].effect, crate::config::FenceEffect::Dissolve);
         // Off the line, or another owner's post, or beyond reach: nothing.
-        w.drop_structure("rainfence", &acid, Cell::new(5, 0)).unwrap();
-        assert_eq!(w.fence_lines().len(), 2, "the new post pairs with the one below it on its column");
+        w.drop_structure("rainfence", &acid, Cell::new(5, 0))
+            .unwrap();
+        assert_eq!(
+            w.fence_lines().len(),
+            2,
+            "the new post pairs with the one below it on its column"
+        );
         w.structures.last_mut().unwrap().owner = 1;
         assert_eq!(w.fence_lines().len(), 1);
-        assert!(FenceLine { kind: String::new(), owner: 0, posts: (0, 1), from: Cell::new(1, 2), to: Cell::new(5, 2), cells: Vec::new(), effect: crate::config::FenceEffect::Shield, hp_per_sec: 0 }.crossed_by(Cell::new(3, 0), Cell::new(3, 5)));
-        assert!(!FenceLine { kind: String::new(), owner: 0, posts: (0, 1), from: Cell::new(1, 2), to: Cell::new(5, 2), cells: Vec::new(), effect: crate::config::FenceEffect::Shield, hp_per_sec: 0 }.crossed_by(Cell::new(7, 0), Cell::new(7, 5)));
+        assert!(
+            FenceLine {
+                kind: String::new(),
+                owner: 0,
+                posts: (0, 1),
+                from: Cell::new(1, 2),
+                to: Cell::new(5, 2),
+                cells: Vec::new(),
+                effect: crate::config::FenceEffect::Shield,
+                hp_per_sec: 0
+            }
+            .crossed_by(Cell::new(3, 0), Cell::new(3, 5))
+        );
+        assert!(
+            !FenceLine {
+                kind: String::new(),
+                owner: 0,
+                posts: (0, 1),
+                from: Cell::new(1, 2),
+                to: Cell::new(5, 2),
+                cells: Vec::new(),
+                effect: crate::config::FenceEffect::Shield,
+                hp_per_sec: 0
+            }
+            .crossed_by(Cell::new(7, 0), Cell::new(7, 5))
+        );
     }
 
     #[test]
     fn acid_dissolves_and_arcs_strike_the_enemy_between_the_posts() {
         let scripts = test_scripts();
         let mut w = world();
-        w.cfg.fences.effects.insert("rainfence".into(), crate::config::FenceEffect::Dissolve);
-        w.cfg.fences.effects.insert("thunderfence".into(), crate::config::FenceEffect::Arc);
+        w.cfg
+            .fences
+            .effects
+            .insert("rainfence".into(), crate::config::FenceEffect::Dissolve);
+        w.cfg
+            .fences
+            .effects
+            .insert("thunderfence".into(), crate::config::FenceEffect::Arc);
         let acid = fence_type(40, 0);
-        w.drop_structure("rainfence", &acid, Cell::new(1, 1)).unwrap();
-        w.drop_structure("rainfence", &acid, Cell::new(5, 1)).unwrap();
+        w.drop_structure("rainfence", &acid, Cell::new(1, 1))
+            .unwrap();
+        w.drop_structure("rainfence", &acid, Cell::new(5, 1))
+            .unwrap();
         let arc = fence_type(50, 50);
-        w.drop_structure("thunderfence", &arc, Cell::new(1, 3)).unwrap();
-        w.drop_structure("thunderfence", &arc, Cell::new(5, 3)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 120, ..TypeRules::plain() };
-        let mine = w.spawn_unit_for(0, "sunwalker", &golem, Cell::new(3, 1)).unwrap();
-        let theirs = w.spawn_unit_for(1, "sunwalker", &golem, Cell::new(2, 1)).unwrap();
-        let struck = w.spawn_unit_for(1, "sunwalker", &golem, Cell::new(3, 3)).unwrap();
+        w.drop_structure("thunderfence", &arc, Cell::new(1, 3))
+            .unwrap();
+        w.drop_structure("thunderfence", &arc, Cell::new(5, 3))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 120,
+            ..TypeRules::plain()
+        };
+        let mine = w
+            .spawn_unit_for(0, "sunwalker", &golem, Cell::new(3, 1))
+            .unwrap();
+        let theirs = w
+            .spawn_unit_for(1, "sunwalker", &golem, Cell::new(2, 1))
+            .unwrap();
+        let struck = w
+            .spawn_unit_for(1, "sunwalker", &golem, Cell::new(3, 3))
+            .unwrap();
         for _ in 0..w.cfg.ticks(1.0) + 1 {
             w.step(&scripts);
         }
         assert!(w.units[mine].alive, "your own barrier spares you");
         assert!(!w.units[theirs].alive, "dissolved");
-        assert_eq!(w.units[struck].hp, 20, "fifty at the start of each second: two strikes in a second and a tick");
+        assert_eq!(
+            w.units[struck].hp, 20,
+            "fifty at the start of each second: two strikes in a second and a tick"
+        );
     }
 
     #[test]
@@ -3414,21 +4653,49 @@ mod tests {
         let scripts = test_scripts();
         let mut w = world();
         w.push_island(IslandMap::rect(Cell::new(10, 0), 6, 6), 1);
-        w.cfg.fences.effects.insert("sunfence".into(), crate::config::FenceEffect::Shield);
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 400, range: 12, hp_per_sec: 12, damage_per_shot: 12, delay_between_shots: 1.0, ..TypeRules::plain() };
-        let tree = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 100, threat: 1, ..TypeRules::plain() };
-        w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(12, 2)).unwrap();
+        w.cfg
+            .fences
+            .effects
+            .insert("sunfence".into(), crate::config::FenceEffect::Shield);
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 400,
+            range: 12,
+            hp_per_sec: 12,
+            damage_per_shot: 12,
+            delay_between_shots: 1.0,
+            ..TypeRules::plain()
+        };
+        let tree = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 100,
+            threat: 1,
+            ..TypeRules::plain()
+        };
+        w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(12, 2))
+            .unwrap();
         let t = w.drop_structure("treetwo", &tree, Cell::new(4, 2)).unwrap();
         // The shield stands across the line of fire, on the tree's side.
         let shield = fence_type(45, 0);
-        w.drop_structure("sunfence", &shield, Cell::new(7, 0)).unwrap();
-        w.drop_structure("sunfence", &shield, Cell::new(7, 3)).unwrap();
+        w.drop_structure("sunfence", &shield, Cell::new(7, 0))
+            .unwrap();
+        w.drop_structure("sunfence", &shield, Cell::new(7, 3))
+            .unwrap();
         for _ in 0..90 {
             w.step(&scripts);
         }
-        assert_eq!(w.structures[t].hp, 100, "the thrower found no target behind the barricade");
+        assert_eq!(
+            w.structures[t].hp, 100,
+            "the thrower found no target behind the barricade"
+        );
         // A post down, the barrier is gone and the shots land.
-        let post = w.structures.iter().position(|s| s.kind == "sunfence").unwrap();
+        let post = w
+            .structures
+            .iter()
+            .position(|s| s.kind == "sunfence")
+            .unwrap();
         let hp = w.structures[post].hp;
         w.damage_structure(post, hp);
         for _ in 0..90 {
@@ -3441,7 +4708,11 @@ mod tests {
     fn walkers_keep_off_the_rim_unless_they_are_going_there() {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 6), 0);
-        let golem = TypeRules { is_unit: true, speed: 3.0, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         // Along the bottom: from one bottom-rim corner region to the other.
         let u = w.spawn_unit("sunwalker", &golem, Cell::new(1, 5)).unwrap();
         assert!(w.order_move(u, Cell::new(10, 5)));
@@ -3461,11 +4732,33 @@ mod tests {
         for x in 8..10 {
             w.place_bridge(Cell::new(x, 1));
         }
-        let geyser = TypeRules { foot_x: 3, foot_y: 3, cost: 800, is_geyser: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let g = w.drop_structure("geyser", &geyser, Cell::new(14, 4)).unwrap();
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
+        let geyser = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            cost: 800,
+            is_geyser: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .drop_structure("geyser", &geyser, Cell::new(14, 4))
+            .unwrap();
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
         let a = w.spawn_unit("sunwalker", &golem, Cell::new(4, 1)).unwrap();
         let b = w.spawn_unit("sunwalker", &golem, Cell::new(4, 3)).unwrap();
         assert!(w.order_harvest(a, g) && w.order_harvest(b, g));
@@ -3482,7 +4775,10 @@ mod tests {
             }
         }
         assert_eq!(w.powers[0], 800, "everything came home");
-        assert!(carried[0] && carried[1], "both golems carried crystals ({carried:?}), neither jammed behind the other");
+        assert!(
+            carried[0] && carried[1],
+            "both golems carried crystals ({carried:?}), neither jammed behind the other"
+        );
     }
 
     fn cannon() -> TypeRules {
@@ -3508,13 +4804,17 @@ mod tests {
         let mut w = world();
         w.push_island(IslandMap::rect(Cell::new(0, 4), 12, 8), 0);
         w.powers[0] = 1000;
-        let mine = w.drop_structure("suncannon", &cannon(), Cell::new(3, 6)).unwrap();
+        let mine = w
+            .drop_structure("suncannon", &cannon(), Cell::new(3, 6))
+            .unwrap();
         assert_eq!(w.powers[0], 600);
         // Enemy cannon in the same rows, 4 cells east: both in range and in line.
         w.island_owners = vec![Some(0), Some(0)];
         w.energy_enforced = false; // the enemy has no ground of its own here
         w.powers[1] = 1000;
-        let theirs = w.drop_structure_for(1, "suncannon", &cannon(), Cell::new(9, 6)).unwrap();
+        let theirs = w
+            .drop_structure_for(1, "suncannon", &cannon(), Cell::new(9, 6))
+            .unwrap();
         assert_eq!(w.powers[0], 600, "enemies do not spend our power");
         w.step(&test_scripts());
         assert_eq!(w.structures[mine].hp, 520, "took one 80-point shot");
@@ -3529,7 +4829,11 @@ mod tests {
         w.step(&test_scripts());
         assert_eq!(w.structures[mine].hp, 440);
         // A unit diagonal to the enemy cannon is out of its line of fire.
-        let golem = TypeRules { is_unit: true, max_hit_points: 50, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            max_hit_points: 50,
+            ..TypeRules::plain()
+        };
         let u = w.spawn_unit("sunwalker", &golem, Cell::new(5, 10)).unwrap();
         for _ in 0..200 {
             w.step(&test_scripts());
@@ -3543,16 +4847,35 @@ mod tests {
         for x in 8..14 {
             w.place_bridge(Cell::new(x, 1));
         }
-        let battery = TypeRules { foot_x: 3, foot_y: 3, creates_island: true, max_hit_points: 100, cost: 300, ..TypeRules::plain() };
+        let battery = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            creates_island: true,
+            max_hit_points: 100,
+            cost: 300,
+            ..TypeRules::plain()
+        };
         w.powers[0] = 300;
         // In the sky off the open end at (13,1): footprint (14..16, 0..2).
-        let b = w.drop_structure("sunbattery", &battery, Cell::new(16, 2)).unwrap_or_else(|e| panic!("{e}"));
+        let b = w
+            .drop_structure("sunbattery", &battery, Cell::new(16, 2))
+            .unwrap_or_else(|e| panic!("{e}"));
         w.crack_bridge(Cell::new(13, 1));
         w.damage_structure(b, 100);
         assert!(w.structures.is_empty(), "battery destroyed");
-        assert!(!w.is_bridge(Cell::new(13, 1)), "cracked bridge in the blast was destroyed");
-        assert_eq!(w.bridge_state(Cell::new(12, 1)), Some(BridgeState::Normal), "outside the blast");
-        assert!(w.platforms.is_empty(), "its platform fell once the bridge was gone");
+        assert!(
+            !w.is_bridge(Cell::new(13, 1)),
+            "cracked bridge in the blast was destroyed"
+        );
+        assert_eq!(
+            w.bridge_state(Cell::new(12, 1)),
+            Some(BridgeState::Normal),
+            "outside the blast"
+        );
+        assert!(
+            w.platforms.is_empty(),
+            "its platform fell once the bridge was gone"
+        );
     }
 
     #[test]
@@ -3561,9 +4884,18 @@ mod tests {
         for x in 8..14 {
             w.place_bridge(Cell::new(x, 1));
         }
-        let battery = TypeRules { foot_x: 3, foot_y: 3, creates_island: true, max_hit_points: 100, cost: 300, ..TypeRules::plain() };
+        let battery = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            creates_island: true,
+            max_hit_points: 100,
+            cost: 300,
+            ..TypeRules::plain()
+        };
         w.powers[0] = 300;
-        let b = w.drop_structure("sunbattery", &battery, Cell::new(16, 2)).unwrap_or_else(|e| panic!("{e}"));
+        let b = w
+            .drop_structure("sunbattery", &battery, Cell::new(16, 2))
+            .unwrap_or_else(|e| panic!("{e}"));
         // A spur off the islet's far side, held up by nothing else.
         for x in 17..20 {
             w.place_bridge(Cell::new(x, 1));
@@ -3573,20 +4905,45 @@ mod tests {
         let scripts = test_scripts();
         assert!(w.salvage(b, &scripts).is_some());
         assert!(w.platforms.is_empty(), "no islet stays behind");
-        assert!(w.is_bridge(Cell::new(13, 1)) && !w.doomed.contains_key(&Cell::new(13, 1)), "the bridge to it stands");
-        assert!(w.doomed.contains_key(&Cell::new(18, 1)), "the spur is doomed");
+        assert!(
+            w.is_bridge(Cell::new(13, 1)) && !w.doomed.contains_key(&Cell::new(13, 1)),
+            "the bridge to it stands"
+        );
+        assert!(
+            w.doomed.contains_key(&Cell::new(18, 1)),
+            "the spur is doomed"
+        );
     }
 
     #[test]
     fn an_attacker_flies_for_its_types_own_life_span_unless_the_rules_say() {
         let mut w = world();
-        w.register_type("windflyer", TypeRules { life_span: 30.0, ..TypeRules::plain() });
-        w.cfg.air.attackers.get_mut("windflyer").unwrap().life_seconds = None;
+        w.register_type(
+            "windflyer",
+            TypeRules {
+                life_span: 30.0,
+                ..TypeRules::plain()
+            },
+        );
+        w.cfg
+            .air
+            .attackers
+            .get_mut("windflyer")
+            .unwrap()
+            .life_seconds = None;
         assert_eq!(w.attacker_life("windflyer"), w.cfg.ticks(30.0));
-        w.cfg.air.attackers.get_mut("windflyer").unwrap().life_seconds = Some(12.0);
+        w.cfg
+            .air
+            .attackers
+            .get_mut("windflyer")
+            .unwrap()
+            .life_seconds = Some(12.0);
         assert_eq!(w.attacker_life("windflyer"), w.cfg.ticks(12.0));
         w.register_type("sunflyer", TypeRules::plain());
-        assert_eq!(w.attacker_life("sunflyer"), w.cfg.ticks(w.cfg.air.default_life_seconds));
+        assert_eq!(
+            w.attacker_life("sunflyer"),
+            w.cfg.ticks(w.cfg.air.default_life_seconds)
+        );
         assert_eq!(w.attacker_life("sunwalker"), u32::MAX, "not an attacker");
     }
 
@@ -3598,17 +4955,35 @@ mod tests {
         w.powers[0] = 10_000;
         w.powers[1] = 10_000;
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, range: 6, hp_per_sec: 10, delay_between_shots: 1.0, damage_per_shot: 1000, ..TypeRules::plain() };
-        let target = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 100, ..TypeRules::plain() };
-        w.drop_structure("suncannon", &cannon, Cell::new(1, 1)).unwrap();
-        w.drop_structure_for(1, "treetwo", &target, Cell::new(5, 1)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            range: 6,
+            hp_per_sec: 10,
+            delay_between_shots: 1.0,
+            damage_per_shot: 1000,
+            ..TypeRules::plain()
+        };
+        let target = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("suncannon", &cannon, Cell::new(1, 1))
+            .unwrap();
+        w.drop_structure_for(1, "treetwo", &target, Cell::new(5, 1))
+            .unwrap();
         let kinds: Vec<EventKind> = w.take_events().iter().map(|e| e.what).collect();
         assert_eq!(kinds, [EventKind::Built, EventKind::Built]);
         assert!(w.take_events().is_empty(), "taking drains");
         w.step(&scripts);
         let events = w.take_events();
         let kinds: Vec<EventKind> = events.iter().map(|e| e.what).collect();
-        assert_eq!(kinds, [EventKind::Fired, EventKind::Hit, EventKind::Destroyed]);
+        assert_eq!(
+            kinds,
+            [EventKind::Fired, EventKind::Hit, EventKind::Destroyed]
+        );
         assert_eq!(events[0].kind, "suncannon");
         assert_eq!(events[1].at, Cell::new(5, 1), "the hit lands on the target");
         assert_eq!(events[2].kind, "treetwo");
@@ -3623,26 +4998,77 @@ mod tests {
         w.powers[0] = 10_000;
         w.powers[1] = 10_000;
         let scripts = test_scripts();
-        let air = AirAttack { air_range: 0, air_damage: 0, ground: true };
-        let flyer = TypeRules { is_unit: true, is_flyer: true, is_air: true, max_hit_points: 50, speed: 8.0, range: 30, hp_per_sec: 15, damage_per_shot: 15, delay_between_shots: 1.0, air_attack: Some(air), ..TypeRules::plain() };
+        let air = AirAttack {
+            air_range: 0,
+            air_damage: 0,
+            ground: true,
+        };
+        let flyer = TypeRules {
+            is_unit: true,
+            is_flyer: true,
+            is_air: true,
+            max_hit_points: 50,
+            speed: 8.0,
+            range: 30,
+            hp_per_sec: 15,
+            damage_per_shot: 15,
+            delay_between_shots: 1.0,
+            air_attack: Some(air),
+            ..TypeRules::plain()
+        };
         w.register_type("sunflyer", flyer);
-        let base = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 400, launches: Some("sunflyer".into()), ..TypeRules::plain() };
-        let tree = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 30, ..TypeRules::plain() };
-        w.drop_structure_for(1, "sunaviary", &base, Cell::new(12, 1)).unwrap();
+        let base = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 400,
+            launches: Some("sunflyer".into()),
+            ..TypeRules::plain()
+        };
+        let tree = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 30,
+            ..TypeRules::plain()
+        };
+        w.drop_structure_for(1, "sunaviary", &base, Cell::new(12, 1))
+            .unwrap();
         w.drop_structure("treetwo", &tree, Cell::new(2, 1)).unwrap();
         w.step(&scripts);
-        let launched: Vec<&Event> = w.events.iter().filter(|e| e.what == EventKind::Launched).collect();
+        let launched: Vec<&Event> = w
+            .events
+            .iter()
+            .filter(|e| e.what == EventKind::Launched)
+            .collect();
         assert_eq!(launched.len(), 1, "the base launches at once");
         let f = w.units.iter().position(|u| u.is_flyer).unwrap();
         assert_eq!(w.units[f].owner, 1);
         for _ in 0..200 {
             w.step(&scripts);
         }
-        assert!(w.structures.iter().all(|s| s.kind != "treetwo"), "the attacker crossed the sky and destroyed the tree");
+        assert!(
+            w.structures.iter().all(|s| s.kind != "treetwo"),
+            "the attacker crossed the sky and destroyed the tree"
+        );
         assert!(w.units[f].alive);
         // A Disc Thrower with air damage brings it down; a plain shooter cannot.
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 400, range: 8, hp_per_sec: 12, damage_per_shot: 12, delay_between_shots: 1.0, air_attack: Some(AirAttack { air_range: 12, air_damage: 24, ground: true }), air_damage_per_shot: 24, ..TypeRules::plain() };
-        w.drop_structure("sunarcher", &thrower, Cell::new(3, 2)).unwrap();
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 400,
+            range: 8,
+            hp_per_sec: 12,
+            damage_per_shot: 12,
+            delay_between_shots: 1.0,
+            air_attack: Some(AirAttack {
+                air_range: 12,
+                air_damage: 24,
+                ground: true,
+            }),
+            air_damage_per_shot: 24,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("sunarcher", &thrower, Cell::new(3, 2))
+            .unwrap();
         for _ in 0..200 {
             w.step(&scripts);
         }
@@ -3651,7 +5077,10 @@ mod tests {
         for _ in 0..w.cfg.ticks(w.cfg.air.respawn_seconds) + 2 {
             w.step(&scripts);
         }
-        assert!(w.units.iter().filter(|u| u.is_flyer).count() >= 2, "a new attacker took off (and may already be down again)");
+        assert!(
+            w.units.iter().filter(|u| u.is_flyer).count() >= 2,
+            "a new attacker took off (and may already be down again)"
+        );
     }
 
     #[test]
@@ -3661,7 +5090,8 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(20, 0), 4, 4), 1);
         let speed = speed_per_tick(&w.cfg, 4.0);
         let sub = w.subcell();
-        w.units.push(Unit::new("priest", Cell::new(3, 1), speed, sub));
+        w.units
+            .push(Unit::new("priest", Cell::new(3, 1), speed, sub));
         w.units[0].is_priest = true;
         w.units[0].hp = 100;
         w.units[0].max_hp = 100;
@@ -3678,14 +5108,43 @@ mod tests {
             w.step(&test_scripts());
         }
         assert!(!w.is_bridge(Cell::new(7, 1)), "the cut-off bridge crumbled");
-        assert!(w.units[0].alive && w.units[0].floating, "the priest floats instead of falling");
-        assert!(!w.order_move(0, Cell::new(3, 1)), "a floating priest cannot walk");
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 2.0, ..TypeRules::plain() };
-        let g = w.spawn_unit_for(1, "sunwalker", &golem, Cell::new(21, 1)).unwrap();
-        assert!(!w.order_capture(g, 0), "a Ground Transport cannot reach him");
-        let balloon = TypeRules { is_unit: true, is_air: true, is_transport: true, max_hit_points: 150, speed: 4.0, ..TypeRules::plain() };
-        let b = w.spawn_unit_for(1, "sunballoon", &balloon, Cell::new(21, 2)).unwrap();
-        assert!(w.order_capture(b, 0), "an Aerial Transport may take a floating priest");
+        assert!(
+            w.units[0].alive && w.units[0].floating,
+            "the priest floats instead of falling"
+        );
+        assert!(
+            !w.order_move(0, Cell::new(3, 1)),
+            "a floating priest cannot walk"
+        );
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 2.0,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .spawn_unit_for(1, "sunwalker", &golem, Cell::new(21, 1))
+            .unwrap();
+        assert!(
+            !w.order_capture(g, 0),
+            "a Ground Transport cannot reach him"
+        );
+        let balloon = TypeRules {
+            is_unit: true,
+            is_air: true,
+            is_transport: true,
+            max_hit_points: 150,
+            speed: 4.0,
+            ..TypeRules::plain()
+        };
+        let b = w
+            .spawn_unit_for(1, "sunballoon", &balloon, Cell::new(21, 2))
+            .unwrap();
+        assert!(
+            w.order_capture(b, 0),
+            "an Aerial Transport may take a floating priest"
+        );
         for _ in 0..300 {
             w.step(&test_scripts());
         }
@@ -3693,7 +5152,8 @@ mod tests {
         assert!(!w.units[0].floating);
         // A second priest is rescued by rebuilding the bridge under him.
         let p2 = w.units.len();
-        w.units.push(Unit::new("priest", Cell::new(6, 1), speed, sub));
+        w.units
+            .push(Unit::new("priest", Cell::new(6, 1), speed, sub));
         w.units[p2].is_priest = true;
         w.units[p2].hp = 100;
         w.units[p2].max_hp = 100;
@@ -3716,20 +5176,60 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(30, 0), 4, 4), 1);
         w.powers = vec![10_000; 4];
         w.energy_enforced = true;
-        let tree = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 30, ..TypeRules::plain() };
-        let outpost = TypeRules { foot_x: 2, foot_y: 2, max_hit_points: 2000, is_outpost: true, cost: 600, may_drop_on_rim: true, ..TypeRules::plain() };
-        assert!(w.drop_structure_for(0, "treetwo", &tree, Cell::new(12, 2)).is_ok(), "anyone builds on neutral land");
-        assert!(w.drop_structure_for(1, "treetwo", &tree, Cell::new(15, 2)).is_ok());
-        assert_eq!(w.can_place_piece_for(0, &[Cell::new(18, 2)]), Err(PieceError::NotOwnGround), "no bridging off a neutral island");
-        let o = w.drop_structure_for(0, "outpost", &outpost, Cell::new(13, 4)).unwrap();
+        let tree = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 30,
+            ..TypeRules::plain()
+        };
+        let outpost = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            max_hit_points: 2000,
+            is_outpost: true,
+            cost: 600,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        assert!(
+            w.drop_structure_for(0, "treetwo", &tree, Cell::new(12, 2))
+                .is_ok(),
+            "anyone builds on neutral land"
+        );
+        assert!(
+            w.drop_structure_for(1, "treetwo", &tree, Cell::new(15, 2))
+                .is_ok()
+        );
+        assert_eq!(
+            w.can_place_piece_for(0, &[Cell::new(18, 2)]),
+            Err(PieceError::NotOwnGround),
+            "no bridging off a neutral island"
+        );
+        let o = w
+            .drop_structure_for(0, "outpost", &outpost, Cell::new(13, 4))
+            .unwrap();
         assert_eq!(w.island_owners[1], Some(0), "the Outpost claims the island");
-        assert!(w.can_place_piece_for(0, &[Cell::new(18, 2)]).is_ok(), "and lets its owner bridge off it");
-        assert_eq!(w.drop_structure_for(1, "treetwo", &tree, Cell::new(16, 2)), Err(DropError::NotOwnGround), "the island is warded against the enemy");
+        assert!(
+            w.can_place_piece_for(0, &[Cell::new(18, 2)]).is_ok(),
+            "and lets its owner bridge off it"
+        );
+        assert_eq!(
+            w.drop_structure_for(1, "treetwo", &tree, Cell::new(16, 2)),
+            Err(DropError::NotOwnGround),
+            "the island is warded against the enemy"
+        );
         w.destroy_structure(o);
         assert_eq!(w.island_owners[1], None, "the island is neutral again");
-        assert!(w.drop_structure_for(1, "outpost", &outpost, Cell::new(16, 4)).is_ok(), "and up for the taking");
+        assert!(
+            w.drop_structure_for(1, "outpost", &outpost, Cell::new(16, 4))
+                .is_ok(),
+            "and up for the taking"
+        );
         assert_eq!(w.island_owners[1], Some(1));
-        assert_eq!(w.drop_structure_for(0, "treetwo", &tree, Cell::new(11, 1)), Err(DropError::NotOwnGround));
+        assert_eq!(
+            w.drop_structure_for(0, "treetwo", &tree, Cell::new(11, 1)),
+            Err(DropError::NotOwnGround)
+        );
     }
 
     #[test]
@@ -3739,22 +5239,64 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 4), 0);
         w.powers[0] = 10_000;
         let scripts = test_scripts();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.energy_enforced = true;
         w.cfg.construction.stream_cells_per_second = 0.0;
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, cost: 400, build_seconds: 2.0, range: 6, hp_per_sec: 10, damage_per_shot: 50, ..TypeRules::plain() };
-        let near = w.drop_structure("suncannon", &cannon, Cell::new(4, 1)).unwrap();
-        let far = w.drop_structure("suncannon", &cannon, Cell::new(22, 1)).unwrap();
-        assert!(!w.structures[near].complete() && w.structures[near].hp == 150, "a shell at first, with a quarter of its health");
-        assert_eq!(w.take_events().iter().filter(|e| e.what == EventKind::Placed).count(), 2);
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            cost: 400,
+            build_seconds: 2.0,
+            range: 6,
+            hp_per_sec: 10,
+            damage_per_shot: 50,
+            ..TypeRules::plain()
+        };
+        let near = w
+            .drop_structure("suncannon", &cannon, Cell::new(4, 1))
+            .unwrap();
+        let far = w
+            .drop_structure("suncannon", &cannon, Cell::new(22, 1))
+            .unwrap();
+        assert!(
+            !w.structures[near].complete() && w.structures[near].hp == 150,
+            "a shell at first, with a quarter of its health"
+        );
+        assert_eq!(
+            w.take_events()
+                .iter()
+                .filter(|e| e.what == EventKind::Placed)
+                .count(),
+            2
+        );
         let ticks = w.cfg.ticks(2.0);
         for _ in 0..ticks {
             w.step(&scripts);
         }
-        assert!(w.structures[near].complete() && w.structures[near].hp == 600, "the stream built it");
-        assert!(!w.structures[far].complete(), "no ground connects the far island to a source");
-        assert_eq!(w.take_events().iter().filter(|e| e.what == EventKind::Built).count(), 1);
+        assert!(
+            w.structures[near].complete() && w.structures[near].hp == 600,
+            "the stream built it"
+        );
+        assert!(
+            !w.structures[far].complete(),
+            "no ground connects the far island to a source"
+        );
+        assert_eq!(
+            w.take_events()
+                .iter()
+                .filter(|e| e.what == EventKind::Built)
+                .count(),
+            1
+        );
         for x in 6..20 {
             w.place_bridge(Cell::new(x, 1));
         }
@@ -3771,32 +5313,61 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 4), 0);
         w.powers[0] = 10_000;
         let scripts = test_scripts();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         for x in 6..20 {
             w.place_bridge(Cell::new(x, 1));
         }
         w.energy_enforced = true;
         w.cfg.construction.stream_cells_per_second = 10.0;
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, cost: 400, build_seconds: 1.0, ..TypeRules::plain() };
-        let far = w.drop_structure("suncannon", &cannon, Cell::new(22, 1)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            cost: 400,
+            build_seconds: 1.0,
+            ..TypeRules::plain()
+        };
+        let far = w
+            .drop_structure("suncannon", &cannon, Cell::new(22, 1))
+            .unwrap();
         w.step(&scripts);
         let (way, along) = w.stream_travel(far).expect("the stream is on its way");
-        assert_eq!((way[0], *way.last().unwrap()), (Cell::new(2, 1), Cell::new(22, 1)), "from the temple's nearest cell to the shell");
-        assert!(way.windows(2).all(|p| (p[0].x - p[1].x).abs() + (p[0].y - p[1].y).abs() == 1), "step by step over ground");
+        assert_eq!(
+            (way[0], *way.last().unwrap()),
+            (Cell::new(2, 1), Cell::new(22, 1)),
+            "from the temple's nearest cell to the shell"
+        );
+        assert!(
+            way.windows(2)
+                .all(|p| (p[0].x - p[1].x).abs() + (p[0].y - p[1].y).abs() == 1),
+            "step by step over ground"
+        );
         assert!(along > 0.0 && along < 0.2);
         let travel = w.stream_ticks(way.len());
         assert_eq!(travel, w.cfg.ticks(way.len() as f64 / 10.0));
         for _ in 0..travel {
             w.step(&scripts);
         }
-        assert!(w.stream_travel(far).is_none() && !w.structures[far].complete(), "arrived; the build begins");
+        assert!(
+            w.stream_travel(far).is_none() && !w.structures[far].complete(),
+            "arrived; the build begins"
+        );
         for _ in 0..w.cfg.ticks(1.0) {
             w.step(&scripts);
         }
         assert!(w.structures[far].complete());
         // A shell cut off on the way forgets its stream and starts over when reconnected.
-        let again = w.drop_structure("suncannon", &cannon, Cell::new(24, 1)).unwrap();
+        let again = w
+            .drop_structure("suncannon", &cannon, Cell::new(24, 1))
+            .unwrap();
         for _ in 0..5 {
             w.step(&scripts);
         }
@@ -3812,17 +5383,38 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 6, 4), 0);
         w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 4), 0);
         w.powers[0] = 10_000;
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.energy_enforced = true;
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, cost: 400, build_seconds: 2.0, ..TypeRules::plain() };
-        let near = w.drop_structure("suncannon", &cannon, Cell::new(4, 1)).unwrap();
-        let far = w.drop_structure("suncannon", &cannon, Cell::new(22, 1)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            cost: 400,
+            build_seconds: 2.0,
+            ..TypeRules::plain()
+        };
+        let near = w
+            .drop_structure("suncannon", &cannon, Cell::new(4, 1))
+            .unwrap();
+        let far = w
+            .drop_structure("suncannon", &cannon, Cell::new(22, 1))
+            .unwrap();
         assert_eq!(w.unreached_shells(0), vec![far], "only the far one waits");
         for x in 6..20 {
             w.place_bridge(Cell::new(x, 1));
         }
-        assert!(w.unreached_shells(0).is_empty(), "bridged, both are reached");
+        assert!(
+            w.unreached_shells(0).is_empty(),
+            "bridged, both are reached"
+        );
         let _ = near;
     }
 
@@ -3832,28 +5424,69 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 8), 0);
         w.powers[0] = 10_000;
         let scripts = test_scripts();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 0, range: 12, hp_per_sec: 10, damage_per_shot: 50, delay_between_shots: 1.0, ..TypeRules::plain() };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 0,
+            range: 12,
+            hp_per_sec: 10,
+            damage_per_shot: 50,
+            delay_between_shots: 1.0,
+            ..TypeRules::plain()
+        };
         w.push_island(IslandMap::rect(Cell::new(14, 0), 4, 4), 1);
-        w.drop_structure_for(1, "windcannon", &cannon, Cell::new(15, 1)).unwrap_or_else(|e| panic!("{e}"));
+        w.drop_structure_for(1, "windcannon", &cannon, Cell::new(15, 1))
+            .unwrap_or_else(|e| panic!("{e}"));
         w.energy_enforced = true;
         w.cfg.construction.stream_cells_per_second = 0.0;
-        let shop = TypeRules { foot_x: 3, foot_y: 3, max_hit_points: 800, cost: 400, build_seconds: 4.0, is_workshop: true, ..TypeRules::plain() };
-        let first = w.drop_structure("sunworkshop", &shop, Cell::new(8, 5)).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(w.structures[first].hp, 200, "a quarter of its health at first");
+        let shop = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            max_hit_points: 800,
+            cost: 400,
+            build_seconds: 4.0,
+            is_workshop: true,
+            ..TypeRules::plain()
+        };
+        let first = w
+            .drop_structure("sunworkshop", &shop, Cell::new(8, 5))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            w.structures[first].hp, 200,
+            "a quarter of its health at first"
+        );
         w.destroy_structure(first);
         assert_eq!(w.structures.len(), 2, "the workshop fell");
-        let again = w.drop_structure("sunworkshop", &shop, Cell::new(8, 5)).unwrap_or_else(|e| panic!("{e}"));
+        let again = w
+            .drop_structure("sunworkshop", &shop, Cell::new(8, 5))
+            .unwrap_or_else(|e| panic!("{e}"));
         let mut hit = false;
         for _ in 0..w.cfg.ticks(4.0) {
             w.step(&scripts);
-            assert_eq!(w.structures.len(), 3, "the new workshop stands at tick {}", w.tick);
+            assert_eq!(
+                w.structures.len(),
+                3,
+                "the new workshop stands at tick {}",
+                w.tick
+            );
             hit |= w.take_events().iter().any(|e| e.what == EventKind::Hit);
         }
         assert!(hit, "the cannon did fire at it");
         let s = &w.structures[again];
-        assert!(s.complete() && s.hp < s.max_hp && s.hp >= 800 - 5 * 50, "built, and the damage stayed: {}", s.hp);
+        assert!(
+            s.complete() && s.hp < s.max_hp && s.hp >= 800 - 5 * 50,
+            "built, and the damage stayed: {}",
+            s.hp
+        );
     }
 
     #[test]
@@ -3862,14 +5495,31 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 8, 6), 0);
         w.powers[0] = 10_000;
         let scripts = test_scripts();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.energy_enforced = true;
         for x in 8..14 {
             w.place_bridge(Cell::new(x, 2));
         }
-        let battery = TypeRules { foot_x: 3, foot_y: 3, creates_island: true, max_hit_points: 300, cost: 300, build_seconds: 3.0, ..TypeRules::plain() };
-        let first = w.drop_structure("sunbattery", &battery, Cell::new(16, 3)).unwrap_or_else(|e| panic!("{e}"));
+        let battery = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            creates_island: true,
+            max_hit_points: 300,
+            cost: 300,
+            build_seconds: 3.0,
+            ..TypeRules::plain()
+        };
+        let first = w
+            .drop_structure("sunbattery", &battery, Cell::new(16, 3))
+            .unwrap_or_else(|e| panic!("{e}"));
         w.cfg.construction.stream_cells_per_second = 0.0;
         let ticks = w.cfg.ticks(3.0);
         let mut first_done = None;
@@ -3883,7 +5533,9 @@ mod tests {
         for x in 17..21 {
             w.place_bridge(Cell::new(x, 2));
         }
-        let second = w.drop_structure("sunbattery", &battery, Cell::new(23, 3)).unwrap_or_else(|e| panic!("{e}"));
+        let second = w
+            .drop_structure("sunbattery", &battery, Cell::new(23, 3))
+            .unwrap_or_else(|e| panic!("{e}"));
         let mut second_done = None;
         for t in 0..ticks * 3 {
             w.step(&scripts);
@@ -3891,7 +5543,11 @@ mod tests {
                 second_done = Some(t + 1);
             }
         }
-        assert_eq!(second_done, Some(ticks), "and so does the second, off the first's islet");
+        assert_eq!(
+            second_done,
+            Some(ticks),
+            "and so does the second, off the first's islet"
+        );
     }
 
     #[test]
@@ -3901,23 +5557,66 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(8, 0), 22, 6), 1);
         w.powers = vec![10_000; 8];
         w.cfg.combat.bursts.clear();
-        w.cfg.combat.shrapnel.insert("raincannon".into(), crate::config::Shrapnel { range: 5, percent: 40, chance: 1.0 });
+        w.cfg.combat.shrapnel.insert(
+            "raincannon".into(),
+            crate::config::Shrapnel {
+                range: 5,
+                percent: 40,
+                chance: 1.0,
+            },
+        );
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, range: 32, hp_per_sec: 20, damage_per_shot: 100, delay_between_shots: 5.0, cardinal_only: true, ..TypeRules::plain() };
-        w.drop_structure("raincannon", &cannon, Cell::new(1, 2)).unwrap();
-        let tower = TypeRules { max_hit_points: 1000, cost: 100, ..TypeRules::plain() };
-        let struck = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2)).unwrap();
-        let beside = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(15, 4)).unwrap();
-        let far = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(24, 2)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 200, speed: 3.0, ..TypeRules::plain() };
-        let g = w.spawn_unit_for(1, "sunwalker", &golem, Cell::new(10, 4)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            range: 32,
+            hp_per_sec: 20,
+            damage_per_shot: 100,
+            delay_between_shots: 5.0,
+            cardinal_only: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("raincannon", &cannon, Cell::new(1, 2))
+            .unwrap();
+        let tower = TypeRules {
+            max_hit_points: 1000,
+            cost: 100,
+            ..TypeRules::plain()
+        };
+        let struck = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2))
+            .unwrap();
+        let beside = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(15, 4))
+            .unwrap();
+        let far = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(24, 2))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 200,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .spawn_unit_for(1, "sunwalker", &golem, Cell::new(10, 4))
+            .unwrap();
         w.step(&scripts);
         assert_eq!(w.structures[struck].hp, 900, "the shot itself");
-        assert_eq!(w.structures[beside].hp, 960, "a neighbour takes 40 per cent as shrapnel");
+        assert_eq!(
+            w.structures[beside].hp, 960,
+            "a neighbour takes 40 per cent as shrapnel"
+        );
         assert_eq!(w.structures[far].hp, 1000, "out of the splinters' reach");
         assert_eq!(w.units[g].hp, 160, "a ground unit near the hit too");
         assert_eq!(w.last_splinters.len(), 2);
-        assert!(w.last_splinters.iter().all(|&(from, _)| from == Cell::new(12, 2)));
+        assert!(
+            w.last_splinters
+                .iter()
+                .all(|&(from, _)| from == Cell::new(12, 2))
+        );
     }
 
     #[test]
@@ -3927,13 +5626,41 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(8, 0), 22, 6), 1);
         w.powers = vec![10_000; 8];
         w.cfg.combat.shrapnel.clear();
-        w.cfg.combat.bursts.insert("raincannon".into(), crate::config::Burst { shots: 4, interval_seconds: 0.1 });
+        w.cfg.combat.bursts.insert(
+            "raincannon".into(),
+            crate::config::Burst {
+                shots: 4,
+                interval_seconds: 0.1,
+            },
+        );
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, range: 32, hp_per_sec: 20, damage_per_shot: 100, delay_between_shots: 2.0, cardinal_only: true, ..TypeRules::plain() };
-        let c = w.drop_structure("raincannon", &cannon, Cell::new(1, 2)).unwrap();
-        assert_eq!(w.structures[c].weapon.unwrap().damage, 25, "each shot of the burst carries a quarter");
-        let tower = TypeRules { max_hit_points: 1000, cost: 100, ..TypeRules::plain() };
-        let t = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            range: 32,
+            hp_per_sec: 20,
+            damage_per_shot: 100,
+            delay_between_shots: 2.0,
+            cardinal_only: true,
+            ..TypeRules::plain()
+        };
+        let c = w
+            .drop_structure("raincannon", &cannon, Cell::new(1, 2))
+            .unwrap();
+        assert_eq!(
+            w.structures[c].weapon.unwrap().damage,
+            25,
+            "each shot of the burst carries a quarter"
+        );
+        let tower = TypeRules {
+            max_hit_points: 1000,
+            cost: 100,
+            ..TypeRules::plain()
+        };
+        let t = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2))
+            .unwrap();
         let mut fired_at = Vec::new();
         for tick in 0..w.cfg.ticks(2.5) {
             w.step(&scripts);
@@ -3942,8 +5669,16 @@ mod tests {
             }
         }
         let gap = w.cfg.ticks(0.1);
-        assert_eq!(&fired_at[..4], &[0, gap, 2 * gap, 3 * gap], "four quick shots");
-        assert_eq!(fired_at[4], w.cfg.ticks(2.0), "then the next burst after the delay");
+        assert_eq!(
+            &fired_at[..4],
+            &[0, gap, 2 * gap, 3 * gap],
+            "four quick shots"
+        );
+        assert_eq!(
+            fired_at[4],
+            w.cfg.ticks(2.0),
+            "then the next burst after the delay"
+        );
         assert_eq!(w.structures[t].hp, 1000 - 8 * 25, "two bursts landed");
     }
 
@@ -3954,18 +5689,50 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(8, 0), 22, 6), 1);
         w.powers = vec![10_000; 8];
         w.cfg.combat.shrapnel.clear();
-        w.cfg.combat.bursts.insert("raincannon".into(), crate::config::Burst { shots: 0, interval_seconds: 0.2 });
+        w.cfg.combat.bursts.insert(
+            "raincannon".into(),
+            crate::config::Burst {
+                shots: 0,
+                interval_seconds: 0.2,
+            },
+        );
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, range: 32, hp_per_sec: 20, damage_per_shot: 100, delay_between_shots: 5.0, cardinal_only: true, ..TypeRules::plain() };
-        let c = w.drop_structure("raincannon", &cannon, Cell::new(1, 2)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            range: 32,
+            hp_per_sec: 20,
+            damage_per_shot: 100,
+            delay_between_shots: 5.0,
+            cardinal_only: true,
+            ..TypeRules::plain()
+        };
+        let c = w
+            .drop_structure("raincannon", &cannon, Cell::new(1, 2))
+            .unwrap();
         let weapon = w.structures[c].weapon.unwrap();
-        assert_eq!((weapon.damage, weapon.delay, weapon.burst), (4, w.cfg.ticks(0.2), 1), "a fifth of a second's worth every fifth of a second");
-        let tower = TypeRules { max_hit_points: 1000, cost: 100, ..TypeRules::plain() };
-        let t = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2)).unwrap();
+        assert_eq!(
+            (weapon.damage, weapon.delay, weapon.burst),
+            (4, w.cfg.ticks(0.2), 1),
+            "a fifth of a second's worth every fifth of a second"
+        );
+        let tower = TypeRules {
+            max_hit_points: 1000,
+            cost: 100,
+            ..TypeRules::plain()
+        };
+        let t = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2))
+            .unwrap();
         for _ in 0..w.cfg.ticks(2.0) {
             w.step(&scripts);
         }
-        assert_eq!(w.structures[t].hp, 1000 - 10 * 4, "twenty a second, without pause");
+        assert_eq!(
+            w.structures[t].hp,
+            1000 - 10 * 4,
+            "twenty a second, without pause"
+        );
     }
 
     #[test]
@@ -3975,19 +5742,51 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(8, 0), 22, 6), 1);
         w.powers = vec![10_000; 8];
         w.cfg.combat.bursts.clear();
-        w.cfg.combat.shrapnel.insert("raincannon".into(), crate::config::Shrapnel { range: 5, percent: 100, chance: 0.5 });
+        w.cfg.combat.shrapnel.insert(
+            "raincannon".into(),
+            crate::config::Shrapnel {
+                range: 5,
+                percent: 100,
+                chance: 0.5,
+            },
+        );
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 600, range: 32, hp_per_sec: 20, damage_per_shot: 10, delay_between_shots: 0.5, cardinal_only: true, ..TypeRules::plain() };
-        w.drop_structure("raincannon", &cannon, Cell::new(1, 2)).unwrap();
-        let tower = TypeRules { max_hit_points: 10_000, cost: 100, ..TypeRules::plain() };
-        let struck = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2)).unwrap();
-        let beside = w.drop_structure_for(1, "sunblocker", &tower, Cell::new(15, 4)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 600,
+            range: 32,
+            hp_per_sec: 20,
+            damage_per_shot: 10,
+            delay_between_shots: 0.5,
+            cardinal_only: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("raincannon", &cannon, Cell::new(1, 2))
+            .unwrap();
+        let tower = TypeRules {
+            max_hit_points: 10_000,
+            cost: 100,
+            ..TypeRules::plain()
+        };
+        let struck = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(12, 2))
+            .unwrap();
+        let beside = w
+            .drop_structure_for(1, "sunblocker", &tower, Cell::new(15, 4))
+            .unwrap();
         for _ in 0..w.cfg.ticks(20.0) {
             w.step(&scripts);
         }
-        let (direct, splinters) = (10_000 - w.structures[struck].hp, 10_000 - w.structures[beside].hp);
+        let (direct, splinters) = (
+            10_000 - w.structures[struck].hp,
+            10_000 - w.structures[beside].hp,
+        );
         assert_eq!(direct, 400, "forty shots");
-        assert!(splinters > 100 && splinters < 300, "about half of them splintered onto the neighbour: {splinters}");
+        assert!(
+            splinters > 100 && splinters < 300,
+            "about half of them splintered onto the neighbour: {splinters}"
+        );
     }
 
     #[test]
@@ -4003,23 +5802,52 @@ mod tests {
         w.cfg.combat.bursts.clear();
         w.cfg.combat.shrapnel.clear();
         let scripts = test_scripts();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, ..TypeRules::plain() };
-        let mine = w.spawn_unit_for(0, "priest", &priest, Cell::new(2, 2)).unwrap();
-        let friend = w.spawn_unit_for(1, "priest", &priest, Cell::new(12, 2)).unwrap();
-        let foe = w.spawn_unit_for(2, "priest", &priest, Cell::new(22, 2)).unwrap();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
+        let mine = w
+            .spawn_unit_for(0, "priest", &priest, Cell::new(2, 2))
+            .unwrap();
+        let friend = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(12, 2))
+            .unwrap();
+        let foe = w
+            .spawn_unit_for(2, "priest", &priest, Cell::new(22, 2))
+            .unwrap();
         w.ally(0, 1);
         assert!(!w.hostile(0, 1) && !w.hostile(1, 0) && w.hostile(0, 2) && w.hostile(1, 2));
         // The friend's thrower on his island reaches my priest and the foe's.
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 300, range: 40, hp_per_sec: 10, damage_per_shot: 10, delay_between_shots: 1.0, ..TypeRules::plain() };
-        w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(11, 4)).unwrap();
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 300,
+            range: 40,
+            hp_per_sec: 10,
+            damage_per_shot: 10,
+            delay_between_shots: 1.0,
+            ..TypeRules::plain()
+        };
+        w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(11, 4))
+            .unwrap();
         for _ in 0..w.cfg.ticks(3.0) {
             w.step(&scripts);
         }
         assert_eq!(w.units[mine].hp, 100, "an ally is not shot at");
         assert!(w.units[foe].hp < 100, "the enemy is");
         // An ally's priest cannot be captured unless the mission allows it.
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
-        let g = w.spawn_unit_for(0, "sunwalker", &golem, Cell::new(3, 3)).unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let g = w
+            .spawn_unit_for(0, "sunwalker", &golem, Cell::new(3, 3))
+            .unwrap();
         w.units[friend].stunned = true;
         assert!(!w.order_capture(g, friend));
         w.any_capture = true;
@@ -4038,28 +5866,64 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 8), 0);
         w.powers[0] = 10_000;
         let scripts = test_scripts();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        let t = w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        let t = w
+            .drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         w.energy_enforced = true;
-        let tower = TypeRules { max_hit_points: 100, cost: 10, ..TypeRules::plain() };
+        let tower = TypeRules {
+            max_hit_points: 100,
+            cost: 10,
+            ..TypeRules::plain()
+        };
         w.tech_allowed = ["sunblocker".to_string()].into_iter().collect();
-        assert!(matches!(w.drop_structure("sunarcher", &tower, Cell::new(6, 4)), Err(DropError::NotAllowed)));
-        let b = w.drop_structure("sunblocker", &tower, Cell::new(6, 4)).unwrap();
+        assert!(matches!(
+            w.drop_structure("sunarcher", &tower, Cell::new(6, 4)),
+            Err(DropError::NotAllowed)
+        ));
+        let b = w
+            .drop_structure("sunblocker", &tower, Cell::new(6, 4))
+            .unwrap();
         w.deny_salvage = true;
-        assert!(w.salvage(b, &scripts).is_none(), "no salvaging in this mission");
+        assert!(
+            w.salvage(b, &scripts).is_none(),
+            "no salvaging in this mission"
+        );
         w.deny_ascend = true;
         assert!(w.upgrade_altar(0).is_err());
         // The Temple at half health is said once.
         w.take_events();
         w.damage_structure(t, 1);
-        assert!(w.take_events().iter().all(|e| e.what != EventKind::TempleHalf), "one hit point is not half");
+        assert!(
+            w.take_events()
+                .iter()
+                .all(|e| e.what != EventKind::TempleHalf),
+            "one hit point is not half"
+        );
         let s = &mut w.structures[t];
         s.max_hp = 1000;
         s.hp = 600;
         w.damage_structure(t, 100);
-        assert_eq!(w.take_events().iter().filter(|e| e.what == EventKind::TempleHalf).count(), 1);
+        assert_eq!(
+            w.take_events()
+                .iter()
+                .filter(|e| e.what == EventKind::TempleHalf)
+                .count(),
+            1
+        );
         w.damage_structure(t, 100);
-        assert!(w.take_events().iter().all(|e| e.what != EventKind::TempleHalf), "said once");
+        assert!(
+            w.take_events()
+                .iter()
+                .all(|e| e.what != EventKind::TempleHalf),
+            "said once"
+        );
     }
 
     #[test]
@@ -4074,10 +5938,26 @@ mod tests {
         w.ally(0, 1);
         w.any_capture = true;
         let scripts = test_scripts();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, speed: 1.8, ..TypeRules::plain() };
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
-        let p = w.spawn_unit_for(1, "priest", &priest, Cell::new(16, 2)).unwrap();
-        let g = w.spawn_unit_for(0, "sunwalker", &golem, Cell::new(15, 3)).unwrap();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let p = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(16, 2))
+            .unwrap();
+        let g = w
+            .spawn_unit_for(0, "sunwalker", &golem, Cell::new(15, 3))
+            .unwrap();
         w.units[p].hp = 40;
         w.units[p].stunned = true;
         assert!(w.order_capture(g, p));
@@ -4085,12 +5965,19 @@ mod tests {
             w.step(&scripts);
         }
         assert_eq!(w.units[g].carrying, Some(p), "captured");
-        assert!(w.take_events().iter().any(|e| e.what == EventKind::PriestCaptured && e.owner == 1));
+        assert!(
+            w.take_events()
+                .iter()
+                .any(|e| e.what == EventKind::PriestCaptured && e.owner == 1)
+        );
         assert!(w.command_move(g, Cell::new(4, 2)));
         let mut saved = false;
         for _ in 0..w.cfg.ticks(20.0) {
             w.step(&scripts);
-            saved |= w.take_events().iter().any(|e| e.what == EventKind::PriestSaved && e.owner == 1);
+            saved |= w
+                .take_events()
+                .iter()
+                .any(|e| e.what == EventKind::PriestSaved && e.owner == 1);
             if saved {
                 break;
             }
@@ -4107,19 +5994,55 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(6, 0), 4, 4), 1);
         w.powers = vec![1000; 4];
         let scripts = test_scripts();
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, range: 6, hp_per_sec: 10, delay_between_shots: 1.0, damage_per_shot: 1000, ..TypeRules::plain() };
-        let tree = TypeRules { foot_x: 1, foot_y: 1, max_hit_points: 100, cost: 400, ..TypeRules::plain() };
-        w.drop_structure("suncannon", &cannon, Cell::new(1, 1)).unwrap();
-        w.drop_structure_for(1, "treetwo", &tree, Cell::new(7, 1)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            range: 6,
+            hp_per_sec: 10,
+            delay_between_shots: 1.0,
+            damage_per_shot: 1000,
+            ..TypeRules::plain()
+        };
+        let tree = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            max_hit_points: 100,
+            cost: 400,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("suncannon", &cannon, Cell::new(1, 1))
+            .unwrap();
+        w.drop_structure_for(1, "treetwo", &tree, Cell::new(7, 1))
+            .unwrap();
         w.step(&scripts);
         assert_eq!(w.powers[0], 1000 + 100, "a quarter of the tree's price");
-        let earned: Vec<_> = w.take_events().into_iter().filter(|e| e.what == EventKind::Earned).collect();
+        let earned: Vec<_> = w
+            .take_events()
+            .into_iter()
+            .filter(|e| e.what == EventKind::Earned)
+            .collect();
         assert_eq!(earned.len(), 1, "the kill is told once");
-        assert_eq!((earned[0].owner, earned[0].amount, earned[0].kind.as_str(), earned[0].at), (0, 100, "treetwo", Cell::new(7, 1)));
+        assert_eq!(
+            (
+                earned[0].owner,
+                earned[0].amount,
+                earned[0].kind.as_str(),
+                earned[0].at
+            ),
+            (0, 100, "treetwo", Cell::new(7, 1))
+        );
         w.cfg.production.workshop_slots = vec![2, 3, 4];
         w.cfg.production.upgrade_cost_percent = 50;
-        let workshop = TypeRules { foot_x: 2, foot_y: 2, is_workshop: true, cost: 600, ..TypeRules::plain() };
-        let ws = w.drop_structure("sunfactory", &workshop, Cell::new(3, 3)).unwrap();
+        let workshop = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_workshop: true,
+            cost: 600,
+            ..TypeRules::plain()
+        };
+        let ws = w
+            .drop_structure("sunfactory", &workshop, Cell::new(3, 3))
+            .unwrap();
         assert_eq!(w.structures[ws].slots, 2);
         assert_eq!(w.upgrade_workshop(0, ws), Ok(2));
         assert_eq!(w.structures[ws].slots, 3);
@@ -4127,7 +6050,10 @@ mod tests {
         w.powers[0] = 1000;
         assert_eq!(w.upgrade_workshop(0, ws), Ok(3));
         assert!(w.upgrade_workshop(0, ws).is_err(), "twice at most");
-        assert!(w.upgrade_workshop(1, ws).is_err(), "not the enemy's to upgrade");
+        assert!(
+            w.upgrade_workshop(1, ws).is_err(),
+            "not the enemy's to upgrade"
+        );
     }
 
     #[test]
@@ -4135,13 +6061,36 @@ mod tests {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 10, 6), 0);
         let scripts = test_scripts();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, speed: 2.0, ..TypeRules::plain() };
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 4.0, ..TypeRules::plain() };
-        let altar = TypeRules { foot_x: 1, foot_y: 1, is_altar: true, ..TypeRules::plain() };
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            speed: 2.0,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 4.0,
+            ..TypeRules::plain()
+        };
+        let altar = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_altar: true,
+            ..TypeRules::plain()
+        };
         w.drop_structure("dais", &altar, Cell::new(2, 2)).unwrap();
-        let mine = w.spawn_unit_for(0, "priest", &priest, Cell::new(1, 1)).unwrap();
-        let theirs = w.spawn_unit_for(1, "priest", &priest, Cell::new(6, 1)).unwrap();
-        let g = w.spawn_unit_for(0, "sunwalker", &golem, Cell::new(4, 1)).unwrap();
+        let mine = w
+            .spawn_unit_for(0, "priest", &priest, Cell::new(1, 1))
+            .unwrap();
+        let theirs = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(6, 1))
+            .unwrap();
+        let g = w
+            .spawn_unit_for(0, "sunwalker", &golem, Cell::new(4, 1))
+            .unwrap();
         assert_eq!(w.players.len(), 2);
         w.damage_unit(theirs, 60);
         w.step(&scripts);
@@ -4163,7 +6112,12 @@ mod tests {
         assert!(w.out.contains(&1), "the enemy is out");
         assert_eq!(w.winner, Some(0));
         assert!(w.units[mine].alive);
-        let kinds: Vec<EventKind> = w.take_events().iter().map(|e| e.what).filter(|k| matches!(k, EventKind::Eliminated | EventKind::Victory)).collect();
+        let kinds: Vec<EventKind> = w
+            .take_events()
+            .iter()
+            .map(|e| e.what)
+            .filter(|k| matches!(k, EventKind::Eliminated | EventKind::Victory))
+            .collect();
         assert_eq!(kinds, [EventKind::Eliminated, EventKind::Victory]);
     }
 
@@ -4172,21 +6126,61 @@ mod tests {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 6), 0);
         let scripts = test_scripts();
-        let devastation = TypeRules { is_spell: true, spell_range: 3, cost: 400, cast_seconds: 1.0, ..TypeRules::plain() };
-        let heal = TypeRules { is_spell: true, spell_range: 9, cost: 200, cast_seconds: 1.0, ..TypeRules::plain() };
-        let prayer = TypeRules { is_spell: true, spell_range: 3, cost: 100, cast_seconds: 1.0, pray_seconds: 2.0, ..TypeRules::plain() };
+        let devastation = TypeRules {
+            is_spell: true,
+            spell_range: 3,
+            cost: 400,
+            cast_seconds: 1.0,
+            ..TypeRules::plain()
+        };
+        let heal = TypeRules {
+            is_spell: true,
+            spell_range: 9,
+            cost: 200,
+            cast_seconds: 1.0,
+            ..TypeRules::plain()
+        };
+        let prayer = TypeRules {
+            is_spell: true,
+            spell_range: 3,
+            cost: 100,
+            cast_seconds: 1.0,
+            pray_seconds: 2.0,
+            ..TypeRules::plain()
+        };
         w.register_type("bombexplodemedium", devastation);
         w.register_type("bombheal", heal);
         w.register_type("bombspecialone", prayer);
-        let obelisk = TypeRules { foot_x: 1, foot_y: 1, is_obelisk: true, ..TypeRules::plain() };
-        let o = w.drop_structure("buried", &obelisk, Cell::new(5, 2)).unwrap();
+        let obelisk = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_obelisk: true,
+            ..TypeRules::plain()
+        };
+        let o = w
+            .drop_structure("buried", &obelisk, Cell::new(5, 2))
+            .unwrap();
         w.assign_obelisk_spell(o);
         assert!(w.structures[o].spell.is_some(), "the pool filled it");
         w.structures[o].spell = Some("bombexplodemedium".into());
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 4.0, ..TypeRules::plain() };
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, speed: 2.0, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 4.0,
+            ..TypeRules::plain()
+        };
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            speed: 2.0,
+            ..TypeRules::plain()
+        };
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(1, 1)).unwrap();
-        let enemy = w.spawn_unit_for(1, "priest", &priest, Cell::new(9, 2)).unwrap();
+        let enemy = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(9, 2))
+            .unwrap();
         w.powers[0] = 1000;
         assert!(w.order_read(g, o));
         for _ in 0..200 {
@@ -4195,7 +6189,11 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(w.units[g].spell.as_deref(), Some("bombexplodemedium"), "learned by touching the Obelisk");
+        assert_eq!(
+            w.units[g].spell.as_deref(),
+            Some("bombexplodemedium"),
+            "learned by touching the Obelisk"
+        );
         assert!(w.take_events().iter().any(|e| e.what == EventKind::Learned));
         assert!(w.command_move(g, Cell::new(8, 2)));
         for _ in 0..200 {
@@ -4206,12 +6204,18 @@ mod tests {
         }
         assert_eq!(w.order_cast(g), Ok(()));
         assert_eq!(w.powers[0], 600, "the cast cost its price");
-        assert!(!w.order_move(g, Cell::new(1, 1)), "the caster halts while casting");
+        assert!(
+            !w.order_move(g, Cell::new(1, 1)),
+            "the caster halts while casting"
+        );
         for _ in 0..w.cfg.ticks(1.0) + 1 {
             w.step(&scripts);
         }
         // The manual's mission text: the Spell stuns the priest, ready for capture.
-        assert_eq!(w.units[enemy].hp, 1, "Devastation struck the priest, whom the stunning blow cannot kill");
+        assert_eq!(
+            w.units[enemy].hp, 1,
+            "Devastation struck the priest, whom the stunning blow cannot kill"
+        );
         assert!(w.units[enemy].alive && w.units[enemy].stunned);
         assert_eq!(w.units[g].hp, 50, "spells do not affect the caster");
         // The priest prays for his own Spell.
@@ -4229,12 +6233,29 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 5), 0);
         let scripts = test_scripts();
         // A cannon as the real rules read it: no walk flag, yet a building.
-        let cannon = TypeRules { foot_x: 3, foot_y: 3, walk: Walk::Blocked, max_hit_points: 600, ..TypeRules::plain() };
-        let c = w.drop_structure("suncannon", &cannon, Cell::new(6, 3)).unwrap();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 8.0, ..TypeRules::plain() };
+        let cannon = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            walk: Walk::Blocked,
+            max_hit_points: 600,
+            ..TypeRules::plain()
+        };
+        let c = w
+            .drop_structure("suncannon", &cannon, Cell::new(6, 3))
+            .unwrap();
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 8.0,
+            ..TypeRules::plain()
+        };
         w.register_type("sunwalker", golem.clone());
         for cell in w.structures[c].cells().collect::<Vec<_>>() {
-            assert!(w.place_unit_for(0, "sunwalker", &golem, cell).is_err(), "no unit on {cell:?}");
+            assert!(
+                w.place_unit_for(0, "sunwalker", &golem, cell).is_err(),
+                "no unit on {cell:?}"
+            );
             assert!(w.spawn_unit("sunwalker", &golem, cell).is_none());
         }
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(1, 2)).unwrap();
@@ -4242,7 +6263,10 @@ mod tests {
         for _ in 0..600 {
             w.step(&scripts);
             let at = w.units[g].cell();
-            assert!(!w.structures[c].covers(at), "the golem stepped onto the cannon at {at:?}");
+            assert!(
+                !w.structures[c].covers(at),
+                "the golem stepped onto the cannon at {at:?}"
+            );
             if !w.units[g].is_moving() {
                 break;
             }
@@ -4255,11 +6279,23 @@ mod tests {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 12, 5), 0);
         let scripts = test_scripts();
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 6.0, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 6.0,
+            ..TypeRules::plain()
+        };
         w.register_type("sunwalker", golem.clone());
         let post = w.spawn_unit("sunwalker", &golem, Cell::new(5, 2)).unwrap();
-        assert!(w.spawn_unit("sunwalker", &golem, Cell::new(5, 2)).is_none(), "no second unit on that cell");
-        assert!(matches!(w.place_unit_for(0, "sunwalker", &golem, Cell::new(5, 2)), Err(DropError::UnitInTheWay(_))));
+        assert!(
+            w.spawn_unit("sunwalker", &golem, Cell::new(5, 2)).is_none(),
+            "no second unit on that cell"
+        );
+        assert!(matches!(
+            w.place_unit_for(0, "sunwalker", &golem, Cell::new(5, 2)),
+            Err(DropError::UnitInTheWay(_))
+        ));
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(1, 2)).unwrap();
         assert!(w.command_move(g, Cell::new(9, 2)));
         let mut shared = false;
@@ -4272,7 +6308,11 @@ mod tests {
         }
         assert!(!shared, "never in the standing unit's cell");
         assert_eq!(w.units[g].cell(), Cell::new(9, 2), "went round and arrived");
-        assert_eq!(w.units[post].cell(), Cell::new(5, 2), "the standing unit was not pushed");
+        assert_eq!(
+            w.units[post].cell(),
+            Cell::new(5, 2),
+            "the standing unit was not pushed"
+        );
     }
 
     #[test]
@@ -4282,13 +6322,29 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(12, 0), 4, 4), 1);
         let scripts = test_scripts();
         for x in (8..12).rev() {
-            assert!(w.place_map_bridge(1, Cell::new(x, 1)), "enemy bridge at {x}");
+            assert!(
+                w.place_map_bridge(1, Cell::new(x, 1)),
+                "enemy bridge at {x}"
+            );
         }
         w.harden_bridge(Cell::new(9, 1));
-        let cannon = TypeRules { foot_x: 1, foot_y: 1, range: 6, hp_per_sec: 10, delay_between_shots: 1.0, damage_per_shot: 10, ..TypeRules::plain() };
-        w.drop_structure("suncannon", &cannon, Cell::new(2, 1)).unwrap();
+        let cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            range: 6,
+            hp_per_sec: 10,
+            delay_between_shots: 1.0,
+            damage_per_shot: 10,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("suncannon", &cannon, Cell::new(2, 1))
+            .unwrap();
         w.step(&scripts);
-        assert_eq!(w.bridge_state(Cell::new(8, 1)), Some(BridgeState::Cracked), "the nearest enemy cell cracks first");
+        assert_eq!(
+            w.bridge_state(Cell::new(8, 1)),
+            Some(BridgeState::Cracked),
+            "the nearest enemy cell cracks first"
+        );
         for _ in 0..w.cfg.ticks(1.0) {
             w.step(&scripts);
         }
@@ -4296,7 +6352,11 @@ mod tests {
         for _ in 0..w.cfg.ticks(20.0) {
             w.step(&scripts);
         }
-        assert_eq!(w.bridge_state(Cell::new(9, 1)), Some(BridgeState::Hard), "a hardened cell shrugs shots off");
+        assert_eq!(
+            w.bridge_state(Cell::new(9, 1)),
+            Some(BridgeState::Hard),
+            "a hardened cell shrugs shots off"
+        );
         assert!(w.is_bridge(Cell::new(9, 1)));
     }
 
@@ -4306,14 +6366,40 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(0, 0), 4, 4), 0);
         w.push_island(IslandMap::rect(Cell::new(10, 0), 4, 4), 0);
         w.powers[0] = 1000;
-        let balloon = TypeRules { is_unit: true, is_air: true, is_transport: true, max_hit_points: 150, speed: 2.0, cost: 600, ..TypeRules::plain() };
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 2.0, ..TypeRules::plain() };
-        let b = w.place_unit_for(0, "sunballoon", &balloon, Cell::new(1, 1)).unwrap();
+        let balloon = TypeRules {
+            is_unit: true,
+            is_air: true,
+            is_transport: true,
+            max_hit_points: 150,
+            speed: 2.0,
+            cost: 600,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 2.0,
+            ..TypeRules::plain()
+        };
+        let b = w
+            .place_unit_for(0, "sunballoon", &balloon, Cell::new(1, 1))
+            .unwrap();
         assert_eq!(w.powers[0], 400, "a balloon costs its price");
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(2, 1)).unwrap();
-        assert!(w.command_move(b, Cell::new(11, 1)), "the balloon crosses the sky");
-        assert!(!w.command_move(g, Cell::new(11, 1)), "the golem has no bridge");
-        assert!(w.spawn_unit("sunballoon", &balloon, Cell::new(6, 6)).is_some(), "a balloon may hang in the sky");
+        assert!(
+            w.command_move(b, Cell::new(11, 1)),
+            "the balloon crosses the sky"
+        );
+        assert!(
+            !w.command_move(g, Cell::new(11, 1)),
+            "the golem has no bridge"
+        );
+        assert!(
+            w.spawn_unit("sunballoon", &balloon, Cell::new(6, 6))
+                .is_some(),
+            "a balloon may hang in the sky"
+        );
         assert!(w.spawn_unit("sunwalker", &golem, Cell::new(6, 6)).is_none());
     }
 
@@ -4321,20 +6407,41 @@ mod tests {
     fn salvage_refunds_a_quarter_scaled_by_health() {
         let mut w = world();
         w.powers[0] = 1000;
-        let r = TypeRules { foot_x: 2, foot_y: 2, cost: 400, max_hit_points: 100, ..TypeRules::plain() };
+        let r = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            cost: 400,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
         let i = w.drop_structure("thing", &r, Cell::new(3, 2)).unwrap();
         assert_eq!(w.powers[0], 600);
         w.take_events();
         assert_eq!(w.salvage(i, &test_scripts()), Some(100));
         assert_eq!(w.powers[0], 700);
-        assert!(w.take_events().iter().any(|e| e.what == EventKind::Earned && e.amount == 100 && e.owner == 0), "the refund is told with its amount");
+        assert!(
+            w.take_events()
+                .iter()
+                .any(|e| e.what == EventKind::Earned && e.amount == 100 && e.owner == 0),
+            "the refund is told with its amount"
+        );
         let i = w.drop_structure("thing", &r, Cell::new(3, 2)).unwrap();
         w.damage_structure(i, 50);
-        assert_eq!(w.salvage(i, &test_scripts()), Some(50), "half health, half refund");
+        assert_eq!(
+            w.salvage(i, &test_scripts()),
+            Some(50),
+            "half health, half refund"
+        );
         w.energy_enforced = false;
         w.powers[1] = 1000;
-        let e = w.drop_structure_for(1, "thing", &r, Cell::new(3, 2)).unwrap();
-        assert_eq!(w.salvage(e, &test_scripts()), None, "cannot salvage enemy property");
+        let e = w
+            .drop_structure_for(1, "thing", &r, Cell::new(3, 2))
+            .unwrap();
+        assert_eq!(
+            w.salvage(e, &test_scripts()),
+            None,
+            "cannot salvage enemy property"
+        );
     }
 
     #[test]
@@ -4342,18 +6449,46 @@ mod tests {
         let mut w = world();
         w.push_island(IslandMap::rect(Cell::new(0, 4), 12, 8), 0);
         w.powers[0] = 1000;
-        let altar = TypeRules { foot_x: 3, foot_y: 3, is_altar: true, may_drop_on_rim: true, cost: 500, ..TypeRules::plain() };
+        let altar = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            is_altar: true,
+            may_drop_on_rim: true,
+            cost: 500,
+            ..TypeRules::plain()
+        };
         let a = w.drop_structure("dais", &altar, Cell::new(5, 9)).unwrap();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, threat: 25, speed: 1.8, ..TypeRules::plain() };
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
-        let p = w.spawn_unit_for(1, "priest", &priest, Cell::new(9, 7)).unwrap();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            threat: 25,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let p = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(9, 7))
+            .unwrap();
         w.island_owners = vec![Some(0), Some(0)];
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(1, 6)).unwrap();
-        assert!(!w.order_capture(g, p), "a healthy priest cannot be captured");
+        assert!(
+            !w.order_capture(g, p),
+            "a healthy priest cannot be captured"
+        );
         w.damage_unit(p, 50);
         w.step(&test_scripts());
         assert!(w.units[p].stunned);
-        assert!(!w.order_move(p, Cell::new(9, 9)), "stunned priests cannot move");
+        assert!(
+            !w.order_move(p, Cell::new(9, 9)),
+            "stunned priests cannot move"
+        );
         assert!(w.order_capture(g, p));
         for _ in 0..400 {
             w.step(&test_scripts());
@@ -4372,23 +6507,41 @@ mod tests {
         }
         assert!(!w.units[p].alive, "sacrificed");
         assert_eq!(w.knowledge, 1);
-        assert!(w.structures[a].is_adjacent(w.units[g].cell()), "the carrier stands beside the altar, never on it");
+        assert!(
+            w.structures[a].is_adjacent(w.units[g].cell()),
+            "the carrier stands beside the altar, never on it"
+        );
     }
 
     #[test]
     fn a_stunned_priests_shield_keeps_him_alive() {
         let mut w = world();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, threat: 25, speed: 1.8, ..TypeRules::plain() };
-        let p = w.spawn_unit_for(1, "priest", &priest, Cell::new(3, 1)).unwrap();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            threat: 25,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
+        let p = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(3, 1))
+            .unwrap();
         w.damage_unit(p, 30);
         assert!(w.units[p].hp == 70 && !w.units[p].stunned);
         w.damage_unit(p, 500);
-        assert!(w.units[p].alive && w.units[p].stunned, "the blow that stuns does not kill");
+        assert!(
+            w.units[p].alive && w.units[p].stunned,
+            "the blow that stuns does not kill"
+        );
         let hp = w.units[p].hp;
         for _ in 0..20 {
             w.damage_unit(p, 40);
         }
-        assert!(w.units[p].alive && w.units[p].hp == hp, "the shield takes the rest");
+        assert!(
+            w.units[p].alive && w.units[p].hp == hp,
+            "the shield takes the rest"
+        );
         w.cfg.priest.stun_shield = false;
         w.damage_unit(p, 500);
         assert!(!w.units[p].alive, "without the rule fire finishes him");
@@ -4399,15 +6552,49 @@ mod tests {
         let mut w = world();
         w.push_island(IslandMap::rect(Cell::new(0, 4), 12, 8), 0);
         w.powers[0] = 2000;
-        let tower = TypeRules { max_hit_points: 100, cost: 10, ..TypeRules::plain() };
-        let t = w.drop_structure("sunblocker", &tower, Cell::new(10, 5)).unwrap();
-        let body = TypeRules { max_hit_points: 1500, ..TypeRules::plain() };
-        let altar = TypeRules { foot_x: 3, foot_y: 3, is_altar: true, may_drop_on_rim: true, cost: 500, ..TypeRules::plain() }.with_body(&body);
+        let tower = TypeRules {
+            max_hit_points: 100,
+            cost: 10,
+            ..TypeRules::plain()
+        };
+        let t = w
+            .drop_structure("sunblocker", &tower, Cell::new(10, 5))
+            .unwrap();
+        let body = TypeRules {
+            max_hit_points: 1500,
+            ..TypeRules::plain()
+        };
+        let altar = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            is_altar: true,
+            may_drop_on_rim: true,
+            cost: 500,
+            ..TypeRules::plain()
+        }
+        .with_body(&body);
         let a = w.drop_structure("dais", &altar, Cell::new(8, 10)).unwrap();
-        assert_eq!(w.structures[a].max_hp, 1500, "the dais has the hit points of the altar that stands on it");
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, speed: 1.8, ..TypeRules::plain() };
-        let golem = TypeRules { is_unit: true, is_transport: true, max_hit_points: 50, speed: 3.0, ..TypeRules::plain() };
-        let p = w.spawn_unit_for(1, "priest", &priest, Cell::new(3, 7)).unwrap();
+        assert_eq!(
+            w.structures[a].max_hp, 1500,
+            "the dais has the hit points of the altar that stands on it"
+        );
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            is_unit: true,
+            is_transport: true,
+            max_hit_points: 50,
+            speed: 3.0,
+            ..TypeRules::plain()
+        };
+        let p = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(3, 7))
+            .unwrap();
         let g = w.spawn_unit("sunwalker", &golem, Cell::new(2, 7)).unwrap();
         w.damage_unit(p, 60);
         let scripts = test_scripts();
@@ -4419,23 +6606,40 @@ mod tests {
         assert!(w.order_sacrifice(g, a));
         // A structure with a lower number goes: the order still means the Altar.
         w.destroy_structure(t);
-        assert!(matches!(w.units[g].task, Task::Sacrifice { altar } if w.structures[altar].is_altar));
+        assert!(
+            matches!(w.units[g].task, Task::Sacrifice { altar } if w.structures[altar].is_altar)
+        );
         let altar_now = w.structures.iter().position(|s| s.is_altar).unwrap();
         w.damage_structure(altar_now, 1500);
         assert!(!w.structures.iter().any(|s| s.is_altar), "the Altar fell");
         for _ in 0..60 {
             w.step(&scripts);
         }
-        assert!(w.units[p].alive && w.units[g].carrying == Some(p), "no Altar, no sacrifice");
+        assert!(
+            w.units[p].alive && w.units[g].carrying == Some(p),
+            "no Altar, no sacrifice"
+        );
         assert!(matches!(w.units[g].task, Task::Idle));
     }
 
     #[test]
     fn temple_heals_a_priest_out_of_stun() {
         let mut w = world();
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
-        let priest = TypeRules { is_unit: true, is_priest: true, max_hit_points: 100, ..TypeRules::plain() };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
         let p = w.spawn_unit("priest", &priest, Cell::new(4, 1)).unwrap();
         w.damage_unit(p, 60);
         w.step(&test_scripts());
@@ -4453,30 +6657,106 @@ mod tests {
         let mut w = world();
         w.push_island(IslandMap::rect(Cell::new(0, 4), 40, 8), 0);
         w.powers[0] = 5000;
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, may_drop_on_rim: true, produces: Some(Theme::Sun), ..TypeRules::plain() };
-        w.drop_structure("residence", &temple, Cell::new(2, 2)).unwrap();
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            may_drop_on_rim: true,
+            produces: Some(Theme::Sun),
+            ..TypeRules::plain()
+        };
+        w.drop_structure("residence", &temple, Cell::new(2, 2))
+            .unwrap();
         // A Workshop with room for everything this test builds.
         w.cfg.production.workshop_slots = vec![4];
-        let workshop = TypeRules { foot_x: 2, foot_y: 2, is_workshop: true, theme: Theme::Wind, may_drop_on_rim: true, ..TypeRules::plain() };
-        w.drop_structure("windfactory", &workshop, Cell::new(2, 10)).unwrap();
+        let workshop = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_workshop: true,
+            theme: Theme::Wind,
+            may_drop_on_rim: true,
+            ..TypeRules::plain()
+        };
+        w.drop_structure("windfactory", &workshop, Cell::new(2, 10))
+            .unwrap();
         let scripts = test_scripts();
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, energy: Some(EnergyNeed { theme: Theme::Sun, themed: 0, any: 1 }), ..TypeRules::plain() };
-        w.put_into_production(0, "sunarcher", &thrower, &scripts).unwrap();
-        assert!(w.drop_structure("sunarcher", &thrower, Cell::new(5, 6)).is_ok(), "next to the temple");
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            energy: Some(EnergyNeed {
+                theme: Theme::Sun,
+                themed: 0,
+                any: 1,
+            }),
+            ..TypeRules::plain()
+        };
+        w.put_into_production(0, "sunarcher", &thrower, &scripts)
+            .unwrap();
+        assert!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(5, 6))
+                .is_ok(),
+            "next to the temple"
+        );
         // 128 px is 8 cells east; (2,2) centre to (30,6) is far outside.
-        assert!(matches!(w.drop_structure("sunarcher", &thrower, Cell::new(30, 6)), Err(DropError::NotEnoughEnergy { .. })));
+        assert!(matches!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(30, 6)),
+            Err(DropError::NotEnoughEnergy { .. })
+        ));
         // A Wind Generator there extends the reach, but wind units need wind.
-        let generator = TypeRules { foot_x: 1, foot_y: 1, produces: Some(Theme::Wind), energy: Some(EnergyNeed { theme: Theme::Sun, themed: 0, any: 1 }), ..TypeRules::plain() };
-        w.put_into_production(0, "windbattery", &generator, &scripts).unwrap();
-        assert!(w.drop_structure("windbattery", &generator, Cell::new(8, 6)).is_ok());
-        assert!(w.drop_structure("sunarcher", &thrower, Cell::new(14, 6)).is_ok(), "fed by the generator's Sun-compatible energy");
-        let windarcher = TypeRules { foot_x: 1, foot_y: 1, energy: Some(EnergyNeed { theme: Theme::Wind, themed: 1, any: 1 }), theme: Theme::Wind, level: 2, ..TypeRules::plain() };
-        w.put_into_production(0, "windarcher", &windarcher, &scripts).unwrap();
-        assert!(w.drop_structure("windarcher", &windarcher, Cell::new(6, 7)).is_ok(), "temple plus generator overlap");
-        assert!(matches!(w.drop_structure("windarcher", &windarcher, Cell::new(14, 7)), Err(DropError::NotEnoughEnergy { .. })), "only the generator reaches");
+        let generator = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            produces: Some(Theme::Wind),
+            energy: Some(EnergyNeed {
+                theme: Theme::Sun,
+                themed: 0,
+                any: 1,
+            }),
+            ..TypeRules::plain()
+        };
+        w.put_into_production(0, "windbattery", &generator, &scripts)
+            .unwrap();
+        assert!(
+            w.drop_structure("windbattery", &generator, Cell::new(8, 6))
+                .is_ok()
+        );
+        assert!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(14, 6))
+                .is_ok(),
+            "fed by the generator's Sun-compatible energy"
+        );
+        let windarcher = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            energy: Some(EnergyNeed {
+                theme: Theme::Wind,
+                themed: 1,
+                any: 1,
+            }),
+            theme: Theme::Wind,
+            level: 2,
+            ..TypeRules::plain()
+        };
+        w.put_into_production(0, "windarcher", &windarcher, &scripts)
+            .unwrap();
+        assert!(
+            w.drop_structure("windarcher", &windarcher, Cell::new(6, 7))
+                .is_ok(),
+            "temple plus generator overlap"
+        );
+        assert!(
+            matches!(
+                w.drop_structure("windarcher", &windarcher, Cell::new(14, 7)),
+                Err(DropError::NotEnoughEnergy { .. })
+            ),
+            "only the generator reaches"
+        );
         // Other owners' sources do not count; enemies need their own ground.
         assert_eq!(w.energy_at(1, Cell::new(3, 3), Theme::Sun), (0, 0));
-        assert_eq!(w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(36, 6)), Err(DropError::NotOwnGround));
+        assert_eq!(
+            w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(36, 6)),
+            Err(DropError::NotOwnGround)
+        );
     }
 
     #[test]
@@ -4486,22 +6766,52 @@ mod tests {
         w.push_island(IslandMap::rect(Cell::new(20, 0), 8, 6), 1);
         w.powers = vec![1000, 1000, 0, 0];
         let piece = [Cell::new(8, 2), Cell::new(9, 2)];
-        assert_eq!(w.can_place_piece_for(1, &piece), Err(PieceError::NotOwnGround), "off our island, not theirs");
+        assert_eq!(
+            w.can_place_piece_for(1, &piece),
+            Err(PieceError::NotOwnGround),
+            "off our island, not theirs"
+        );
         assert!(w.place_piece_for(0, &piece).is_ok());
-        assert_eq!(w.place_piece_for(1, &[Cell::new(10, 2)]), Err(PieceError::NotOwnGround), "off our open end");
+        assert_eq!(
+            w.place_piece_for(1, &[Cell::new(10, 2)]),
+            Err(PieceError::NotOwnGround),
+            "off our open end"
+        );
         // The enemy builds west from its own island and may connect to our open end.
         for x in (10..20).rev() {
             assert!(w.place_piece_for(1, &[Cell::new(x, 2)]).is_ok(), "{x}");
         }
         assert_eq!(w.ground_owner(Cell::new(10, 2)), Some(1));
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, cost: 250, ..TypeRules::plain() };
-        assert_eq!(w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(2, 2)), Err(DropError::NotOwnGround));
-        assert!(w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(22, 2)).is_ok());
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            cost: 250,
+            ..TypeRules::plain()
+        };
+        assert_eq!(
+            w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(2, 2)),
+            Err(DropError::NotOwnGround)
+        );
+        assert!(
+            w.drop_structure_for(1, "sunarcher", &thrower, Cell::new(22, 2))
+                .is_ok()
+        );
         assert_eq!(w.powers[1], 750, "the opponent pays too");
-        let gated = TypeRules { foot_x: 1, foot_y: 1, tech_bit: Some(4), ..TypeRules::plain() };
-        assert_eq!(w.drop_structure("windbattery", &gated, Cell::new(3, 3)), Err(DropError::UnknownTech(4)));
+        let gated = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            tech_bit: Some(4),
+            ..TypeRules::plain()
+        };
+        assert_eq!(
+            w.drop_structure("windbattery", &gated, Cell::new(3, 3)),
+            Err(DropError::UnknownTech(4))
+        );
         assert!(w.grant_tech(0, 4));
-        assert!(w.drop_structure("windbattery", &gated, Cell::new(3, 3)).is_ok());
+        assert!(
+            w.drop_structure("windbattery", &gated, Cell::new(3, 3))
+                .is_ok()
+        );
     }
 
     #[test]
@@ -4511,38 +6821,130 @@ mod tests {
         let mut w = World::new(test_config());
         w.push_island(IslandMap::rect(Cell::new(0, 0), 30, 12), 0);
         w.powers = vec![9000; 4];
-        let temple = TypeRules { foot_x: 2, foot_y: 2, is_temple: true, produces: Some(Theme::Sun), ..TypeRules::plain() };
-        let thrower = TypeRules { foot_x: 1, foot_y: 1, energy: Some(EnergyNeed { theme: Theme::Sun, themed: 0, any: 1 }), level: 1, ..TypeRules::plain() };
-        let wind_cannon = TypeRules { foot_x: 1, foot_y: 1, energy: Some(EnergyNeed { theme: Theme::Wind, themed: 1, any: 1 }), theme: Theme::Wind, level: 2, ..TypeRules::plain() };
-        let golem = TypeRules { foot_x: 1, foot_y: 1, is_unit: true, ..TypeRules::plain() };
+        let temple = TypeRules {
+            foot_x: 2,
+            foot_y: 2,
+            is_temple: true,
+            produces: Some(Theme::Sun),
+            ..TypeRules::plain()
+        };
+        let thrower = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            energy: Some(EnergyNeed {
+                theme: Theme::Sun,
+                themed: 0,
+                any: 1,
+            }),
+            level: 1,
+            ..TypeRules::plain()
+        };
+        let wind_cannon = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            energy: Some(EnergyNeed {
+                theme: Theme::Wind,
+                themed: 1,
+                any: 1,
+            }),
+            theme: Theme::Wind,
+            level: 2,
+            ..TypeRules::plain()
+        };
+        let golem = TypeRules {
+            foot_x: 1,
+            foot_y: 1,
+            is_unit: true,
+            ..TypeRules::plain()
+        };
         // A golem needs a Temple; a thrower needs a Workshop with it in production.
-        assert_eq!(w.check_production(0, "sunwalker", &golem), Err(DropError::NoTemple));
-        w.drop_structure("residence", &temple, Cell::new(3, 3)).unwrap();
+        assert_eq!(
+            w.check_production(0, "sunwalker", &golem),
+            Err(DropError::NoTemple)
+        );
+        w.drop_structure("residence", &temple, Cell::new(3, 3))
+            .unwrap();
         assert_eq!(w.check_production(0, "sunwalker", &golem), Ok(()));
-        assert_eq!(w.drop_structure("sunarcher", &thrower, Cell::new(5, 5)), Err(DropError::NotInProduction));
-        assert_eq!(w.put_into_production(0, "sunarcher", &thrower, &scripts), Err(ProductionError::NoWorkshop));
-        let workshop = TypeRules { foot_x: 3, foot_y: 3, is_workshop: true, theme: Theme::Sun, ..TypeRules::plain() };
-        let ws = w.drop_structure("sunfactory", &workshop, Cell::new(8, 8)).unwrap();
+        assert_eq!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(5, 5)),
+            Err(DropError::NotInProduction)
+        );
+        assert_eq!(
+            w.put_into_production(0, "sunarcher", &thrower, &scripts),
+            Err(ProductionError::NoWorkshop)
+        );
+        let workshop = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            is_workshop: true,
+            theme: Theme::Sun,
+            ..TypeRules::plain()
+        };
+        let ws = w
+            .drop_structure("sunfactory", &workshop, Cell::new(8, 8))
+            .unwrap();
         assert_eq!(w.structures[ws].slots, 2);
-        assert_eq!(w.put_into_production(0, "sunarcher", &thrower, &scripts), Ok(ws));
-        assert_eq!(w.put_into_production(0, "sunarcher", &thrower, &scripts), Ok(ws), "idempotent");
-        assert!(w.drop_structure("sunarcher", &thrower, Cell::new(5, 5)).is_ok());
+        assert_eq!(
+            w.put_into_production(0, "sunarcher", &thrower, &scripts),
+            Ok(ws)
+        );
+        assert_eq!(
+            w.put_into_production(0, "sunarcher", &thrower, &scripts),
+            Ok(ws),
+            "idempotent"
+        );
+        assert!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(5, 5))
+                .is_ok()
+        );
         // A Sun Workshop refuses a Level Two Wind unit; slots fill up.
-        assert_eq!(w.put_into_production(0, "windcannon", &wind_cannon, &scripts), Err(ProductionError::NoWorkshop));
-        assert_eq!(w.put_into_production(0, "suncannon", &TypeRules { theme: Theme::Sun, ..thrower.clone() }, &scripts), Ok(ws));
-        assert_eq!(w.put_into_production(0, "sunbattery", &TypeRules { theme: Theme::Sun, ..thrower.clone() }, &scripts), Err(ProductionError::NoFreeSlot));
+        assert_eq!(
+            w.put_into_production(0, "windcannon", &wind_cannon, &scripts),
+            Err(ProductionError::NoWorkshop)
+        );
+        assert_eq!(
+            w.put_into_production(
+                0,
+                "suncannon",
+                &TypeRules {
+                    theme: Theme::Sun,
+                    ..thrower.clone()
+                },
+                &scripts
+            ),
+            Ok(ws)
+        );
+        assert_eq!(
+            w.put_into_production(
+                0,
+                "sunbattery",
+                &TypeRules {
+                    theme: Theme::Sun,
+                    ..thrower.clone()
+                },
+                &scripts
+            ),
+            Err(ProductionError::NoFreeSlot)
+        );
         assert!(w.take_out_of_production(ws, "suncannon"));
         assert!(!w.in_production(0, "suncannon"));
         // Losing the Workshop loses its production.
         w.destroy_structure(ws);
         assert!(!w.in_production(0, "sunarcher"));
-        assert_eq!(w.drop_structure("sunarcher", &thrower, Cell::new(6, 5)), Err(DropError::NotInProduction));
+        assert_eq!(
+            w.drop_structure("sunarcher", &thrower, Cell::new(6, 5)),
+            Err(DropError::NotInProduction)
+        );
     }
 
     #[test]
     fn spawns_units_on_walkable_ground_only() {
         let mut w = world();
-        let golem = TypeRules { is_unit: true, speed: 1.8, ..TypeRules::plain() };
+        let golem = TypeRules {
+            is_unit: true,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
         assert_eq!(w.spawn_unit("sunwalker", &golem, Cell::new(9, 9)), None);
         assert_eq!(w.spawn_unit("sunwalker", &golem, Cell::new(2, 2)), Some(1));
         assert_eq!(w.units[1].speed, speed_per_tick(&w.cfg, 1.8));
@@ -4555,4 +6957,3 @@ mod tests {
         assert_eq!(speed_per_tick(&c, 0.0), 1);
     }
 }
-

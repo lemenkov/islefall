@@ -38,7 +38,14 @@ struct ServerConfig {
 
 impl Default for ServerConfig {
     fn default() -> Self {
-        ServerConfig { bind: "0.0.0.0:7777".into(), tick_hz: 30, turn_ticks: 3, min_players: 2, max_players: 4, hash_every_turns: 100 }
+        ServerConfig {
+            bind: "0.0.0.0:7777".into(),
+            tick_hz: 30,
+            turn_ticks: 3,
+            min_players: 2,
+            max_players: 4,
+            hash_every_turns: 100,
+        }
     }
 }
 
@@ -74,7 +81,9 @@ impl Game {
     }
 
     fn lobby(&self) -> ServerMsg {
-        ServerMsg::Lobby { players: self.players.iter().map(|p| p.info.clone()).collect() }
+        ServerMsg::Lobby {
+            players: self.players.iter().map(|p| p.info.clone()).collect(),
+        }
     }
 }
 
@@ -89,9 +98,17 @@ struct Cli {
 #[tokio::main]
 async fn main() {
     let cli = <Cli as clap::Parser>::parse();
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())).with_target(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
+        .with_target(false)
+        .init();
     let cfg: ServerConfig = match cli.config {
-        Some(path) => match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| toml::from_str(&t).map_err(|e| e.to_string())) {
+        Some(path) => match std::fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| toml::from_str(&t).map_err(|e| e.to_string()))
+        {
             Ok(c) => c,
             Err(e) => {
                 error!(path = %path.display(), "cannot read the configuration: {e}");
@@ -150,22 +167,41 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
             return;
         }
     };
-    let ClientMsg::Hello { protocol, name, map, data_hash } = hello else {
+    let ClientMsg::Hello {
+        protocol,
+        name,
+        map,
+        data_hash,
+    } = hello
+    else {
         let _ = islefall_net::send(&mut writer, &ServerMsg::Reject("say hello first".into())).await;
         return;
     };
     let (tx, mut rx) = mpsc::unbounded_channel::<ServerMsg>();
     let id = {
         let mut g = game.lock().await;
-        let returning = g.gone.iter().position(|(n, _)| *n == name).map(|k| g.gone.remove(k).1);
+        let returning = g
+            .gone
+            .iter()
+            .position(|(n, _)| *n == name)
+            .map(|k| g.gone.remove(k).1);
         let refusal = if protocol != PROTOCOL {
-            Some(format!("protocol {protocol}, this server speaks {PROTOCOL}"))
+            Some(format!(
+                "protocol {protocol}, this server speaks {PROTOCOL}"
+            ))
         } else if g.started && returning.is_none() {
             Some("the game has started".into())
         } else if g.players.len() >= cfg.max_players {
             Some("the game is full".into())
-        } else if let Some(other) = g.players.first().filter(|p| p.data_hash != data_hash || p.map != map) {
-            Some(format!("your rules or map differ from {}'s", other.info.name))
+        } else if let Some(other) = g
+            .players
+            .first()
+            .filter(|p| p.data_hash != data_hash || p.map != map)
+        {
+            Some(format!(
+                "your rules or map differ from {}'s",
+                other.info.name
+            ))
         } else {
             None
         };
@@ -184,23 +220,48 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
             }
         };
         let ready = g.started;
-        g.players.push(Player { info: PlayerInfo { id, name: name.clone(), ready }, tx, data_hash, map });
-        let _ = islefall_net::send(&mut writer, &ServerMsg::Welcome { player: id, turn_ticks: cfg.turn_ticks, hash_every_turns: cfg.hash_every_turns }).await;
+        g.players.push(Player {
+            info: PlayerInfo {
+                id,
+                name: name.clone(),
+                ready,
+            },
+            tx,
+            data_hash,
+            map,
+        });
+        let _ = islefall_net::send(
+            &mut writer,
+            &ServerMsg::Welcome {
+                player: id,
+                turn_ticks: cfg.turn_ticks,
+                hash_every_turns: cfg.hash_every_turns,
+            },
+        )
+        .await;
         let lobby = g.lobby();
         g.broadcast(&lobby);
         if g.started {
             // Back into a running game: the world comes from whoever is
             // still playing; the turns from now on reach the newcomer
             // directly and wait on their side for it.
-            let _ = islefall_net::send(&mut writer, &ServerMsg::Resume { map: g.map.clone() }).await;
-            let donor = g.players.iter().find(|p| p.info.id != id).map(|p| (p.info.id, p.tx.clone()));
+            let _ =
+                islefall_net::send(&mut writer, &ServerMsg::Resume { map: g.map.clone() }).await;
+            let donor = g
+                .players
+                .iter()
+                .find(|p| p.info.id != id)
+                .map(|p| (p.info.id, p.tx.clone()));
             match donor {
                 Some((donor, tx)) => {
                     let _ = tx.send(ServerMsg::SnapshotRequest);
                     g.waiting.push(id);
                     info!(player = id, donor, "rejoined; snapshot requested");
                 }
-                None => info!(player = id, "rejoined a game nobody else is in; nothing to resume from"),
+                None => info!(
+                    player = id,
+                    "rejoined a game nobody else is in; nothing to resume from"
+                ),
             }
         }
         id
@@ -227,7 +288,10 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
                 }
                 let lobby = g.lobby();
                 g.broadcast(&lobby);
-                if !g.started && g.players.len() >= cfg.min_players && g.players.iter().all(|p| p.info.ready) {
+                if !g.started
+                    && g.players.len() >= cfg.min_players
+                    && g.players.iter().all(|p| p.info.ready)
+                {
                     let map = g.players[0].map.clone();
                     info!(%map, players = g.players.len(), "starting");
                     g.started = true;
@@ -246,10 +310,20 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
                 let count = g.players.len();
                 let complete = g.hashes.get(&turn).is_some_and(|h| h.len() >= count);
                 if complete {
-                    let hashes: Vec<(u8, u64)> = g.hashes.remove(&turn).unwrap_or_default().into_iter().collect();
+                    let hashes: Vec<(u8, u64)> = g
+                        .hashes
+                        .remove(&turn)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect();
                     let agree = hashes.windows(2).all(|w| w[0].1 == w[1].1);
                     if agree {
-                        debug!(turn, players = hashes.len(), hash = format_args!("{:016x}", hashes[0].1), "hashes agree");
+                        debug!(
+                            turn,
+                            players = hashes.len(),
+                            hash = format_args!("{:016x}", hashes[0].1),
+                            "hashes agree"
+                        );
                     } else {
                         warn!(turn, ?hashes, "desync");
                         g.broadcast(&ServerMsg::Desync { turn, hashes });
@@ -267,7 +341,11 @@ async fn serve(stream: TcpStream, game: Arc<Mutex<Game>>, cfg: ServerConfig) {
                 info!(donor = id, turn, bytes = world.len(), to = ?waiting, "snapshot relayed");
                 for w in waiting {
                     if let Some(p) = g.players.iter().find(|p| p.info.id == w) {
-                        let _ = p.tx.send(ServerMsg::Snapshot { turn, world: world.clone(), ais: ais.clone() });
+                        let _ = p.tx.send(ServerMsg::Snapshot {
+                            turn,
+                            world: world.clone(),
+                            ais: ais.clone(),
+                        });
                     }
                 }
             }

@@ -53,21 +53,28 @@ mod world;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use bevy::audio::{
+    AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume,
+};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use islefall_data::Installation;
 use islefall_data::isle::Theme;
 use islefall_data::shapes::SHAPE_ORDER;
-use islefall_data::Installation;
-use rand::{RngExt as _, SeedableRng};
-use rand_pcg::Pcg32;
-use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume};
 use islefall_sim::config::Grid;
 use islefall_sim::map::{self, MapDef};
-use islefall_sim::{Ai, AiMove, Applied, Cell, Command, Config, IslandMap, Replay, Scripts, TypeRules, Unit, World};
+use islefall_sim::{
+    Ai, AiMove, Applied, Cell, Command, Config, IslandMap, Replay, Scripts, TypeRules, Unit, World,
+};
+use rand::{RngExt as _, SeedableRng};
+use rand_pcg::Pcg32;
 use sprites::FrameInfo;
-use world::{BridgeTile, LoadedShape, ShapeLibrary, StructureBase, StructureFrames, StructureSprite, TerrainTile, Z_SHADOW, Z_SKY, Z_STRUCTURE, Z_UNIT};
+use world::{
+    BridgeTile, LoadedShape, ShapeLibrary, StructureBase, StructureFrames, StructureSprite,
+    TerrainTile, Z_SHADOW, Z_SKY, Z_STRUCTURE, Z_UNIT,
+};
 
 /// Row-based draw order: things lower on screen draw over things above them.
 fn depth_z(base: f32, row: f32) -> f32 {
@@ -131,7 +138,8 @@ struct SoundBank {
 fn sound_stem(name: &str) -> String {
     let lower = name.to_lowercase();
     let base = lower.rsplit_once('.').map(|(b, _)| b).unwrap_or(&lower);
-    base.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
+    base.trim_end_matches(|c: char| c.is_ascii_digit())
+        .to_string()
 }
 
 /// The gain a NetStorm sound file name carries: `name-500.wav` is -5 dB,
@@ -139,7 +147,9 @@ fn sound_stem(name: &str) -> String {
 fn file_gain_db(path: &Path) -> f32 {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     match stem.rsplit_once('-') {
-        Some((_, digits)) if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) => -(digits.parse::<f32>().unwrap_or(0.0)) / 100.0,
+        Some((_, digits)) if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) => {
+            -(digits.parse::<f32>().unwrap_or(0.0)) / 100.0
+        }
         _ => 0.0,
     }
 }
@@ -153,7 +163,15 @@ struct SkyLayer {
 
 /// A file in a directory by case-insensitive name.
 fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+    std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
 }
 
 /// One cloud tile from fractal noise on a torus: the four-dimensional
@@ -167,19 +185,28 @@ fn cloud_tile(layer: &islefall_sim::config::SkyLayer) -> Vec<u8> {
         .set_frequency(1.0)
         .set_lacunarity(layer.lacunarity.max(1.0))
         .set_persistence(layer.gain.clamp(0.05, 1.0));
-    let warp = Fbm::<Perlin>::new(layer.seed.wrapping_add(977)).set_octaves(2).set_frequency(0.7);
+    let warp = Fbm::<Perlin>::new(layer.seed.wrapping_add(977))
+        .set_octaves(2)
+        .set_frequency(0.7);
     let n = layer.tile as usize;
     let radius = layer.scale / std::f64::consts::TAU;
     let [r, g, b] = layer.tint;
     let mut rgba = Vec::with_capacity(n * n * 4);
     // Circles through the noise lattice give bumps at even spacing, a
     // grid; warping the points by more noise breaks it up.
-    let warp2 = Fbm::<Perlin>::new(layer.seed.wrapping_add(1511)).set_octaves(2).set_frequency(0.7);
+    let warp2 = Fbm::<Perlin>::new(layer.seed.wrapping_add(1511))
+        .set_octaves(2)
+        .set_frequency(0.7);
     for y in 0..n {
         let v = y as f64 / n as f64 * std::f64::consts::TAU;
         for x in 0..n {
             let u = x as f64 / n as f64 * std::f64::consts::TAU;
-            let q = [radius * u.cos(), radius * u.sin(), radius * v.cos(), radius * v.sin()];
+            let q = [
+                radius * u.cos(),
+                radius * u.sin(),
+                radius * v.cos(),
+                radius * v.sin(),
+            ];
             let (w1, w2) = (warp.get(q) * layer.warp, warp2.get(q) * layer.warp);
             let p = [q[0] + w1, q[1] + w2, q[2] - w2, q[3] + w1];
             // Fractal noise lands mostly within -1..1; map to 0..1.
@@ -187,7 +214,12 @@ fn cloud_tile(layer: &islefall_sim::config::SkyLayer) -> Vec<u8> {
             let threshold = 1.0 - layer.cover.clamp(0.0, 1.0);
             let t = ((value - threshold) / layer.softness.max(0.01)).clamp(0.0, 1.0);
             let alpha = t * t * (3.0 - 2.0 * t);
-            rgba.extend_from_slice(&[(r * 255.0) as u8, (g * 255.0) as u8, (b * 255.0) as u8, (alpha * 255.0) as u8]);
+            rgba.extend_from_slice(&[
+                (r * 255.0) as u8,
+                (g * 255.0) as u8,
+                (b * 255.0) as u8,
+                (alpha * 255.0) as u8,
+            ]);
         }
     }
     rgba
@@ -199,9 +231,19 @@ fn spawn_sky(commands: &mut Commands, data: &GameData, images: &mut Assets<Image
     for (i, layer) in data.cfg.sky.layers.iter().enumerate() {
         let started = std::time::Instant::now();
         let rgba = cloud_tile(layer);
-        info!("sky layer {i}: {}x{} tile from seed {} in {:?}", layer.tile, layer.tile, layer.seed, started.elapsed());
+        info!(
+            "sky layer {i}: {}x{} tile from seed {} in {:?}",
+            layer.tile,
+            layer.tile,
+            layer.seed,
+            started.elapsed()
+        );
         let mut image = Image::new(
-            bevy::render::render_resource::Extent3d { width: layer.tile, height: layer.tile, depth_or_array_layers: 1 },
+            bevy::render::render_resource::Extent3d {
+                width: layer.tile,
+                height: layer.tile,
+                depth_or_array_layers: 1,
+            },
             bevy::render::render_resource::TextureDimension::D2,
             rgba,
             bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -213,19 +255,30 @@ fn spawn_sky(commands: &mut Commands, data: &GameData, images: &mut Assets<Image
         let extent = tile * data.cfg.sky.extent_tiles as f32;
         let mut sprite = Sprite::from_image(handle);
         sprite.custom_size = Some(extent);
-        sprite.image_mode = SpriteImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 1.0 };
+        sprite.image_mode = SpriteImageMode::Tiled {
+            tile_x: true,
+            tile_y: true,
+            stretch_value: 1.0,
+        };
         sprite.color = Color::srgba(1.0, 1.0, 1.0, layer.opacity);
         commands.spawn((
             sprite,
             Transform::from_translation(Vec3::new(0.0, 0.0, Z_SKY + i as f32 * 0.1)),
-            SkyLayer { speed: Vec2::new(layer.speed[0], -layer.speed[1]), tile },
+            SkyLayer {
+                speed: Vec2::new(layer.speed[0], -layer.speed[1]),
+                tile,
+            },
         ));
     }
 }
 
 /// Drift each cloud layer with time and keep it centred on the camera, in
 /// whole tiles so the texture never jumps.
-fn drift_sky(time: Res<Time>, cameras: Query<&Transform, (With<WorldCamera>, Without<SkyLayer>)>, mut layers: Query<(&SkyLayer, &mut Transform)>) {
+fn drift_sky(
+    time: Res<Time>,
+    cameras: Query<&Transform, (With<WorldCamera>, Without<SkyLayer>)>,
+    mut layers: Query<(&SkyLayer, &mut Transform)>,
+) {
     let Ok(cam) = cameras.single() else { return };
     let t = time.elapsed_secs();
     for (layer, mut tf) in layers.iter_mut() {
@@ -255,14 +308,20 @@ struct View {
 }
 
 impl View {
-    fn of(cameras: &Query<(&Camera, &GlobalTransform, &Projection), With<WorldCamera>>) -> Option<View> {
+    fn of(
+        cameras: &Query<(&Camera, &GlobalTransform, &Projection), With<WorldCamera>>,
+    ) -> Option<View> {
         let (camera, tf, proj) = cameras.single().ok()?;
         let size = camera.logical_viewport_size()?;
         let scale = match proj {
             Projection::Orthographic(o) => o.scale,
             _ => 1.0,
         };
-        Some(View { centre: tf.translation().truncate(), half: size * 0.5 * scale, zoom: 1.0 / scale.max(1e-6) })
+        Some(View {
+            centre: tf.translation().truncate(),
+            half: size * 0.5 * scale,
+            zoom: 1.0 / scale.max(1e-6),
+        })
     }
 
     /// How far out `pos` lies: 0 at the centre, 1 at the view's edge, more beyond.
@@ -281,7 +340,14 @@ fn gain_at(view: &View, pos: Vec2, base_db: f32, data: &GameData) -> Option<Volu
     let a = &data.cfg.sounds.attenuation;
     let db = data
         .scripts
-        .sound_gain(edge as f64, view.zoom as f64, base_db as f64, a.edge_db as f64, a.reference_zoom as f64, a.db_per_halving as f64)
+        .sound_gain(
+            edge as f64,
+            view.zoom as f64,
+            base_db as f64,
+            a.edge_db as f64,
+            a.reference_zoom as f64,
+            a.db_per_halving as f64,
+        )
         .unwrap_or(base_db as f64);
     Some(Volume::Decibels(db as f32))
 }
@@ -328,7 +394,11 @@ impl SoundBank {
             files.insert(name.to_lowercase(), data_dir.join(path));
         }
         info!("{} sound files", files.len());
-        SoundBank { files, loaded: HashMap::new(), variants: HashMap::new() }
+        SoundBank {
+            files,
+            loaded: HashMap::new(),
+            variants: HashMap::new(),
+        }
     }
 
     /// The name and every file that differs from it only by a number, sorted.
@@ -338,7 +408,10 @@ impl SoundBank {
             return v.clone();
         }
         let stem = sound_stem(name);
-        let ext = key.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
+        let ext = key
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_string())
+            .unwrap_or_default();
         let mut out: Vec<String> = self
             .files
             .keys()
@@ -357,13 +430,26 @@ impl SoundBank {
         out
     }
 
-    fn get_or_load(&mut self, name: &str, sources: &mut Assets<AudioSource>) -> Option<(Handle<AudioSource>, f32)> {
+    fn get_or_load(
+        &mut self,
+        name: &str,
+        sources: &mut Assets<AudioSource>,
+    ) -> Option<(Handle<AudioSource>, f32)> {
         let key = name.to_lowercase();
         if let Some(h) = self.loaded.get(&key) {
             return h.clone();
         }
-        let handle = match self.files.get(&key).map(|p| (std::fs::read(p), file_gain_db(p))) {
-            Some((Ok(bytes), gain)) => Some((sources.add(AudioSource { bytes: bytes.into() }), gain)),
+        let handle = match self
+            .files
+            .get(&key)
+            .map(|p| (std::fs::read(p), file_gain_db(p)))
+        {
+            Some((Ok(bytes), gain)) => Some((
+                sources.add(AudioSource {
+                    bytes: bytes.into(),
+                }),
+                gain,
+            )),
             Some((Err(e), _)) => {
                 warn!("sound {name}: {e}");
                 None
@@ -388,7 +474,12 @@ impl GameData {
             None => TypeRules::plain(),
         };
         // A floor type takes the hit points of the body the original stands on it.
-        let body = self.cfg.bodies.iter().find(|(floor, _)| floor.eq_ignore_ascii_case(stem)).and_then(|(_, body)| self.install.type_def(body));
+        let body = self
+            .cfg
+            .bodies
+            .iter()
+            .find(|(floor, _)| floor.eq_ignore_ascii_case(stem))
+            .and_then(|(_, body)| self.install.type_def(body));
         match body.and_then(|def| TypeRules::from_type(def, &self.cfg, &self.scripts).ok()) {
             Some(body) => own.with_body(&body),
             None => own,
@@ -450,7 +541,13 @@ struct UndoPoint {
 impl Recording {
     /// Give a command for the local player: apply it, tell the status line,
     /// and record it if recording.
-    fn issue(&mut self, w: &mut World, scripts: &Scripts, status: &mut Status, cmd: Command) -> Option<Applied> {
+    fn issue(
+        &mut self,
+        w: &mut World,
+        scripts: &Scripts,
+        status: &mut Status,
+        cmd: Command,
+    ) -> Option<Applied> {
         if let Some(net) = &self.net {
             // Online, the server orders every command; it comes back in a turn.
             net.send(islefall_net::ClientMsg::Command(cmd));
@@ -461,7 +558,12 @@ impl Recording {
         let what = format!("{cmd:?}");
         let result = w.apply(self.owner, &cmd, scripts);
         if let (Some(world), true) = (before, result.is_ok()) {
-            self.undo.push(UndoPoint { tick, world, ais: self.ai_state.clone(), what });
+            self.undo.push(UndoPoint {
+                tick,
+                world,
+                ais: self.ai_state.clone(),
+                what,
+            });
             if self.undo.len() > self.undo_depth {
                 self.undo.remove(0);
             }
@@ -509,7 +611,10 @@ impl Net {
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let addr = addr.to_string();
         std::thread::spawn(move || {
-            let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
                 let _ = ready_tx.send(Err("cannot start the network runtime".into()));
                 return;
             };
@@ -536,7 +641,9 @@ impl Net {
                         }
                     }
                 });
-                while let Ok(msg) = islefall_net::recv::<_, islefall_net::ServerMsg>(&mut reader).await {
+                while let Ok(msg) =
+                    islefall_net::recv::<_, islefall_net::ServerMsg>(&mut reader).await
+                {
                     if in_tx.send(msg).is_err() {
                         break;
                     }
@@ -544,8 +651,19 @@ impl Net {
                 writing.abort();
             });
         });
-        ready_rx.recv().map_err(|_| "the connection thread stopped".to_string())??;
-        Ok(Net { tx, rx: std::sync::Mutex::new(rx), turn_ticks: 1, hash_every_turns: 0, started: false, turns_done: 0, awaiting_snapshot: false, backlog: Vec::new() })
+        ready_rx
+            .recv()
+            .map_err(|_| "the connection thread stopped".to_string())??;
+        Ok(Net {
+            tx,
+            rx: std::sync::Mutex::new(rx),
+            turn_ticks: 1,
+            hash_every_turns: 0,
+            started: false,
+            turns_done: 0,
+            awaiting_snapshot: false,
+            backlog: Vec::new(),
+        })
     }
 
     fn send(&self, msg: islefall_net::ClientMsg) {
@@ -607,7 +725,9 @@ impl Campaign {
     /// briefing of a mission with an enemy in it, before play begins. A
     /// lesson (`aiOff`) is read while you build, and its world never waits.
     fn waits(&self) -> bool {
-        matches!(self.view, CampaignView::Page(_)) && !self.begun && self.mission.int("aioff") != Some(1)
+        matches!(self.view, CampaignView::Page(_))
+            && !self.begun
+            && self.mission.int("aioff") != Some(1)
     }
 }
 
@@ -625,12 +745,22 @@ struct CampaignState(Option<Campaign>);
 impl Campaign {
     /// Where progress is kept: one finished mission name per line.
     fn progress_path() -> PathBuf {
-        let base = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))).unwrap_or_else(|| PathBuf::from("."));
+        let base = std::env::var_os("XDG_STATE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+            .unwrap_or_else(|| PathBuf::from("."));
         base.join("islefall").join("campaign-done.txt")
     }
 
     fn read_done() -> std::collections::BTreeSet<String> {
-        std::fs::read_to_string(Campaign::progress_path()).map(|t| t.lines().map(|l| l.trim().to_ascii_lowercase()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
+        std::fs::read_to_string(Campaign::progress_path())
+            .map(|t| {
+                t.lines()
+                    .map(|l| l.trim().to_ascii_lowercase())
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn mark_done(&mut self) {
@@ -641,7 +771,10 @@ impl Campaign {
         }
         let text: String = self.done.iter().map(|m| format!("{m}\n")).collect();
         if let Err(e) = std::fs::write(&path, text) {
-            warn!("cannot keep the campaign's progress in {}: {e}", path.display());
+            warn!(
+                "cannot keep the campaign's progress in {}: {e}",
+                path.display()
+            );
         }
     }
 
@@ -649,30 +782,76 @@ impl Campaign {
     /// goes on with the first one not done yet. `ISLEFALL_DIFFICULTY` is
     /// easy, normal or hard.
     fn from_env(install: &Installation) -> Option<Campaign> {
-        let named = std::env::var("ISLEFALL_MISSION").ok().map(|m| m.trim().to_ascii_lowercase()).filter(|m| !m.is_empty());
+        let named = std::env::var("ISLEFALL_MISSION")
+            .ok()
+            .map(|m| m.trim().to_ascii_lowercase())
+            .filter(|m| !m.is_empty());
         // Set to nothing, 0, no, off or false, the campaign is not asked for.
-        let asked = std::env::var("ISLEFALL_CAMPAIGN").is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "no" | "off" | "false"));
+        let asked = std::env::var("ISLEFALL_CAMPAIGN").is_ok_and(|v| {
+            !matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "" | "0" | "no" | "off" | "false"
+            )
+        });
         if named.is_none() && !asked {
             return None;
         }
         if let Ok(map) = std::env::var("ISLEFALL_MAP") {
             eprintln!("islefall: the campaign chooses the map; ISLEFALL_MAP={map} is ignored");
         }
-        let difficulty = std::env::var("ISLEFALL_DIFFICULTY").ok().and_then(|d| islefall_data::campaign::Difficulty::parse(&d)).unwrap_or_default();
+        let difficulty = std::env::var("ISLEFALL_DIFFICULTY")
+            .ok()
+            .and_then(|d| islefall_data::campaign::Difficulty::parse(&d))
+            .unwrap_or_default();
         let chapters = islefall_data::campaign::chapters(&install.archive, difficulty);
         let done = Campaign::read_done();
         let stem = named.or_else(|| chapters.iter().flat_map(|c| &c.missions).map(|e| e.mission.clone()).find(|m| !done.contains(m))).unwrap_or_else(|| fail("the campaign is finished: every mission is done (ISLEFALL_MISSION=<name> replays one)"));
-        let mission = islefall_data::mission::Mission::load(&install.archive, &stem).unwrap_or_else(|| fail(format!("no mission {stem}.english in the archive; `fortdump campaign` lists them")));
-        let fort = mission.fort_name(&stem, &install.archive).unwrap_or_else(|| fail(format!("mission {stem} names no scenario the archive holds")));
+        let mission = islefall_data::mission::Mission::load(&install.archive, &stem)
+            .unwrap_or_else(|| {
+                fail(format!(
+                    "no mission {stem}.english in the archive; `fortdump campaign` lists them"
+                ))
+            });
+        let fort = mission
+            .fort_name(&stem, &install.archive)
+            .unwrap_or_else(|| {
+                fail(format!(
+                    "mission {stem} names no scenario the archive holds"
+                ))
+            });
         let first = mission.pages().into_iter().next();
         // Said before the game's log is up, so said plainly.
-        eprintln!("islefall: mission {stem} ({}) on {fort}; {} of {} missions done", mission.get("title").unwrap_or(""), done.len(), chapters.iter().map(|c| c.missions.len()).sum::<usize>());
-        Some(Campaign { stem, fort, mission, chapters, done, view: first.map(CampaignView::Page).unwrap_or(CampaignView::Closed), judged: false, begun: false, begun_tick: None, fired: Default::default(), verdict_page: None })
+        eprintln!(
+            "islefall: mission {stem} ({}) on {fort}; {} of {} missions done",
+            mission.get("title").unwrap_or(""),
+            done.len(),
+            chapters.iter().map(|c| c.missions.len()).sum::<usize>()
+        );
+        Some(Campaign {
+            stem,
+            fort,
+            mission,
+            chapters,
+            done,
+            view: first
+                .map(CampaignView::Page)
+                .unwrap_or(CampaignView::Closed),
+            judged: false,
+            begun: false,
+            begun_tick: None,
+            fired: Default::default(),
+            verdict_page: None,
+        })
     }
 
     /// The mission after this one in the chapters' order.
     fn next(&self) -> Option<String> {
-        let all: Vec<&String> = self.chapters.iter().flat_map(|c| &c.missions).map(|e| &e.mission).collect();
+        let all: Vec<&String> = self
+            .chapters
+            .iter()
+            .flat_map(|c| &c.missions)
+            .map(|e| &e.mission)
+            .collect();
         let at = all.iter().position(|m| **m == self.stem)?;
         all.get(at + 1).map(|m| (*m).clone())
     }
@@ -681,9 +860,13 @@ impl Campaign {
 /// Start the game again on another mission: the world is built once at
 /// start-up, so a new mission is a new process in this one's place.
 fn restart_on(mission: &str) -> ! {
-    let exe = std::env::current_exe().unwrap_or_else(|e| fail(format!("cannot find the game's own program: {e}")));
+    let exe = std::env::current_exe()
+        .unwrap_or_else(|e| fail(format!("cannot find the game's own program: {e}")));
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(std::env::args_os().skip(1)).env("ISLEFALL_MISSION", mission).env_remove("ISLEFALL_MAP").env_remove("ISLEFALL_SCREENSHOT");
+    cmd.args(std::env::args_os().skip(1))
+        .env("ISLEFALL_MISSION", mission)
+        .env_remove("ISLEFALL_MAP")
+        .env_remove("ISLEFALL_SCREENSHOT");
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -741,7 +924,9 @@ fn campaign_panel(
         }
         let mut tags: Vec<String> = Vec::new();
         for e in &happenings.0 {
-            let Some(&n) = data.map.numbers.get(&e.owner) else { continue };
+            let Some(&n) = data.map.numbers.get(&e.owner) else {
+                continue;
+            };
             use islefall_sim::EventKind as K;
             let what = match e.what {
                 K::Destroyed if data.rules(&e.kind).is_temple => "templedead",
@@ -765,7 +950,9 @@ fn campaign_panel(
             if !c.fired.insert(tag.clone()) {
                 continue;
             }
-            let Some((section, _)) = c.mission.tagged(&tag) else { continue };
+            let Some((section, _)) = c.mission.tagged(&tag) else {
+                continue;
+            };
             if section.contains("[succeeded]") || section.contains("[failed]") {
                 if !c.judged {
                     let won = section.contains("[succeeded]");
@@ -794,13 +981,22 @@ fn campaign_panel(
         }
     }
     if keys.just_pressed(KeyCode::F1) {
-        c.view = match (&c.view, last_page.clone().or_else(|| c.mission.pages().into_iter().next())) {
+        c.view = match (
+            &c.view,
+            last_page
+                .clone()
+                .or_else(|| c.mission.pages().into_iter().next()),
+        ) {
             (CampaignView::Closed, Some(p)) => CampaignView::Page(p),
             _ => CampaignView::Closed,
         };
     }
     if keys.just_pressed(KeyCode::F2) {
-        c.view = if c.view == CampaignView::Missions { CampaignView::Closed } else { CampaignView::Missions };
+        c.view = if c.view == CampaignView::Missions {
+            CampaignView::Closed
+        } else {
+            CampaignView::Missions
+        };
     }
     // The verdict, once.
     if !c.judged {
@@ -810,7 +1006,11 @@ fn campaign_panel(
             if won || lost {
                 c.judged = true;
                 // The verdict that names the side ("[Succeeded][BadTeamDead]"), if any.
-                c.verdict_page = c.mission.tagged("badteamdead").filter(|(n, _)| n.contains(if won { "[succeeded]" } else { "[failed]" })).map(|(n, _)| n);
+                c.verdict_page = c
+                    .mission
+                    .tagged("badteamdead")
+                    .filter(|(n, _)| n.contains(if won { "[succeeded]" } else { "[failed]" }))
+                    .map(|(n, _)| n);
                 if won {
                     c.mark_done();
                 }
@@ -840,64 +1040,119 @@ fn campaign_panel(
     let sb = &data.cfg.sidebar;
     let title = c.mission.get("title").unwrap_or(&c.stem).to_string();
     // (heading, body, buttons)
-    let (heading, body, mut buttons): (String, String, Vec<(String, CampaignButton)>) = match &c.view {
-        CampaignView::Closed => return,
-        CampaignView::Page(name) => {
-            let page = c.mission.page(name).unwrap_or_default();
-            let mut buttons: Vec<(String, CampaignButton)> = page
-                .buttons
-                .iter()
-                .filter_map(|b| match b.action.to_ascii_lowercase().as_str() {
-                    "tell" => Some((b.label.clone(), CampaignButton::Open(b.arg.clone()))),
-                    "donothing" => Some((b.label.clone(), CampaignButton::Close)),
-                    "missionbegin" => Some((b.label.clone(), CampaignButton::Begin(b.arg.to_ascii_lowercase()))),
-                    "leavebattle" => Some((b.label.clone(), CampaignButton::Leave)),
-                    _ => None,
-                })
-                .collect();
-            // The original turned the lesson's pages as the player got on;
-            // here the player turns them.
-            let pages = c.mission.pages();
-            let at = pages.iter().position(|p| p == name);
-            let forward = at.and_then(|k| pages.get(k + 1)).cloned();
-            let tells_forward = page.buttons.iter().any(|b| b.action.eq_ignore_ascii_case("tell") && forward.as_deref().is_some_and(|f| b.arg.eq_ignore_ascii_case(f)));
-            if let Some(f) = forward.filter(|_| !tells_forward) {
-                buttons.push(("Next page".into(), CampaignButton::Open(f)));
-            }
-            if !buttons.iter().any(|(_, b)| matches!(b, CampaignButton::Close)) {
-                buttons.push(("Play".into(), CampaignButton::Close));
-            }
-            let text = if waits { format!("{}\n\n(The world waits until you start.)", page.text) } else { page.text };
-            (title, text, buttons)
-        }
-        CampaignView::Result(won) => {
-            let page = c.verdict_page.as_ref().and_then(|p| c.mission.page(p)).or_else(|| c.mission.result(*won)).unwrap_or_default();
-            let text = if page.text.is_empty() { if *won { "The mission is won.".to_string() } else { "The mission is lost.".to_string() } } else { page.text };
-            let mut buttons = Vec::new();
-            if *won {
-                if let Some(n) = c.next() {
-                    buttons.push(("Next mission".into(), CampaignButton::Begin(n)));
+    let (heading, body, mut buttons): (String, String, Vec<(String, CampaignButton)>) =
+        match &c.view {
+            CampaignView::Closed => return,
+            CampaignView::Page(name) => {
+                let page = c.mission.page(name).unwrap_or_default();
+                let mut buttons: Vec<(String, CampaignButton)> = page
+                    .buttons
+                    .iter()
+                    .filter_map(|b| match b.action.to_ascii_lowercase().as_str() {
+                        "tell" => Some((b.label.clone(), CampaignButton::Open(b.arg.clone()))),
+                        "donothing" => Some((b.label.clone(), CampaignButton::Close)),
+                        "missionbegin" => Some((
+                            b.label.clone(),
+                            CampaignButton::Begin(b.arg.to_ascii_lowercase()),
+                        )),
+                        "leavebattle" => Some((b.label.clone(), CampaignButton::Leave)),
+                        _ => None,
+                    })
+                    .collect();
+                // The original turned the lesson's pages as the player got on;
+                // here the player turns them.
+                let pages = c.mission.pages();
+                let at = pages.iter().position(|p| p == name);
+                let forward = at.and_then(|k| pages.get(k + 1)).cloned();
+                let tells_forward = page.buttons.iter().any(|b| {
+                    b.action.eq_ignore_ascii_case("tell")
+                        && forward
+                            .as_deref()
+                            .is_some_and(|f| b.arg.eq_ignore_ascii_case(f))
+                });
+                if let Some(f) = forward.filter(|_| !tells_forward) {
+                    buttons.push(("Next page".into(), CampaignButton::Open(f)));
                 }
-            } else {
-                buttons.push(("Try again".into(), CampaignButton::Begin(c.stem.clone())));
-            }
-            buttons.push(("Look around".into(), CampaignButton::Close));
-            (format!("{title}: {}", if *won { "won" } else { "lost" }), text, buttons)
-        }
-        CampaignView::Missions => {
-            let mut lines = Vec::new();
-            let mut buttons = Vec::new();
-            for ch in &c.chapters {
-                lines.push(ch.title.clone());
-                for e in &ch.missions {
-                    let mark = if c.done.contains(&e.mission) { "done" } else if e.mission == c.stem { "now" } else { "" };
-                    buttons.push((format!("{}  {}{}", ch.title, e.label, if mark.is_empty() { String::new() } else { format!("  ({mark})") }), CampaignButton::Begin(e.mission.clone())));
+                if !buttons
+                    .iter()
+                    .any(|(_, b)| matches!(b, CampaignButton::Close))
+                {
+                    buttons.push(("Play".into(), CampaignButton::Close));
                 }
+                let text = if waits {
+                    format!("{}\n\n(The world waits until you start.)", page.text)
+                } else {
+                    page.text
+                };
+                (title, text, buttons)
             }
-            buttons.push(("Back".into(), CampaignButton::Close));
-            ("Missions".to_string(), format!("{} chapters; F2 closes this list.", lines.len()), buttons)
-        }
-    };
+            CampaignView::Result(won) => {
+                let page = c
+                    .verdict_page
+                    .as_ref()
+                    .and_then(|p| c.mission.page(p))
+                    .or_else(|| c.mission.result(*won))
+                    .unwrap_or_default();
+                let text = if page.text.is_empty() {
+                    if *won {
+                        "The mission is won.".to_string()
+                    } else {
+                        "The mission is lost.".to_string()
+                    }
+                } else {
+                    page.text
+                };
+                let mut buttons = Vec::new();
+                if *won {
+                    if let Some(n) = c.next() {
+                        buttons.push(("Next mission".into(), CampaignButton::Begin(n)));
+                    }
+                } else {
+                    buttons.push(("Try again".into(), CampaignButton::Begin(c.stem.clone())));
+                }
+                buttons.push(("Look around".into(), CampaignButton::Close));
+                (
+                    format!("{title}: {}", if *won { "won" } else { "lost" }),
+                    text,
+                    buttons,
+                )
+            }
+            CampaignView::Missions => {
+                let mut lines = Vec::new();
+                let mut buttons = Vec::new();
+                for ch in &c.chapters {
+                    lines.push(ch.title.clone());
+                    for e in &ch.missions {
+                        let mark = if c.done.contains(&e.mission) {
+                            "done"
+                        } else if e.mission == c.stem {
+                            "now"
+                        } else {
+                            ""
+                        };
+                        buttons.push((
+                            format!(
+                                "{}  {}{}",
+                                ch.title,
+                                e.label,
+                                if mark.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("  ({mark})")
+                                }
+                            ),
+                            CampaignButton::Begin(e.mission.clone()),
+                        ));
+                    }
+                }
+                buttons.push(("Back".into(), CampaignButton::Close));
+                (
+                    "Missions".to_string(),
+                    format!("{} chapters; F2 closes this list.", lines.len()),
+                    buttons,
+                )
+            }
+        };
     if c.view != CampaignView::Missions {
         buttons.push(("Missions".into(), CampaignButton::Missions));
     }
@@ -917,15 +1172,58 @@ fn campaign_panel(
             CampaignPanel,
         ))
         .with_children(|panel| {
-            panel.spawn((Text::new(heading), TextFont { font_size: (sb.font_size + 6.0).into(), ..default() }, TextColor(Color::srgb(1.0, 0.9, 0.4))));
-            panel.spawn((Text::new(body), TextFont { font_size: (sb.font_size + 1.0).into(), ..default() }, TextColor(Color::srgb(0.95, 0.95, 0.9)), Node { width: percent(100), ..default() }));
-            panel.spawn((Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, flex_shrink: 0.0, column_gap: px(8), row_gap: px(4), ..default() },)).with_children(|row| {
-                for (label, action) in buttons {
-                    row.spawn((Button, Node { padding: UiRect::axes(px(8), px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 0.9, 0.4, 0.18)), action)).with_children(|b| {
-                        b.spawn((Text::new(label), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::WHITE)));
-                    });
-                }
-            });
+            panel.spawn((
+                Text::new(heading),
+                TextFont {
+                    font_size: (sb.font_size + 6.0).into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(1.0, 0.9, 0.4)),
+            ));
+            panel.spawn((
+                Text::new(body),
+                TextFont {
+                    font_size: (sb.font_size + 1.0).into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.95, 0.9)),
+                Node {
+                    width: percent(100),
+                    ..default()
+                },
+            ));
+            panel
+                .spawn((Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.0,
+                    column_gap: px(8),
+                    row_gap: px(4),
+                    ..default()
+                },))
+                .with_children(|row| {
+                    for (label, action) in buttons {
+                        row.spawn((
+                            Button,
+                            Node {
+                                padding: UiRect::axes(px(8), px(4)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(1.0, 0.9, 0.4, 0.18)),
+                            action,
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                Text::new(label),
+                                TextFont {
+                                    font_size: sb.font_size.into(),
+                                    ..default()
+                                },
+                                TextColor(Color::WHITE),
+                            ));
+                        });
+                    }
+                });
         });
 }
 
@@ -960,13 +1258,30 @@ fn art_toggle(
 ) {
     if keys.just_pressed(KeyCode::F6) {
         mode.blast = !mode.blast;
-        status.say(format!("explosions: {} (F6 switches)", if mode.blast { "generated" } else { "the original's" }));
+        status.say(format!(
+            "explosions: {} (F6 switches)",
+            if mode.blast {
+                "generated"
+            } else {
+                "the original's"
+            }
+        ));
     }
     if keys.just_pressed(KeyCode::F7) {
         mode.islets = !mode.islets;
-        status.say(format!("islets: {} (F7 switches)", if mode.islets { "generated" } else { "the original's" }));
+        status.say(format!(
+            "islets: {} (F7 switches)",
+            if mode.islets {
+                "generated"
+            } else {
+                "the original's"
+            }
+        ));
     }
-    let (rock, ground) = (keys.just_pressed(KeyCode::F3), keys.just_pressed(KeyCode::F4));
+    let (rock, ground) = (
+        keys.just_pressed(KeyCode::F3),
+        keys.just_pressed(KeyCode::F4),
+    );
     if !rock && !ground {
         return;
     }
@@ -991,11 +1306,26 @@ fn art_toggle(
     let mut cfg = data.cfg.clone();
     cfg.fringe.generated = mode.generated;
     cfg.fringe.generated_ground = mode.ground;
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     for (i, island) in w.islands.iter().enumerate() {
         let theme = w.island_themes.get(i).copied().unwrap_or(Theme::Sun);
         let owned = w.island_owners.get(i).is_some_and(|o| o.is_some());
-        world::spawn_island(&mut commands, &data.install, &mut lib, palette, &mut images, &mut layouts, island, theme, false, owned, &cfg);
+        world::spawn_island(
+            &mut commands,
+            &data.install,
+            &mut lib,
+            palette,
+            &mut images,
+            &mut layouts,
+            island,
+            theme,
+            false,
+            owned,
+            &cfg,
+        );
     }
     let which = |on: bool| if on { "generated" } else { "the original's" };
     status.say(format!("ground: {}, undersides: {}, flames: {} (F4 switches all, F3 the undersides alone, F6 the explosions)", which(mode.ground), which(mode.generated), if mode.fire { "drawn" } else { "specks" }));
@@ -1037,10 +1367,19 @@ fn lobby_panel(
         let mut lines = vec![format!("Lobby on {}", lobby.server), String::new()];
         for p in &lobby.players {
             let me = if p.id == player.id { " (you)" } else { "" };
-            lines.push(format!("{}{}: {}", p.name, me, if p.ready { "ready" } else { "not ready" }));
+            lines.push(format!(
+                "{}{}: {}",
+                p.name,
+                me,
+                if p.ready { "ready" } else { "not ready" }
+            ));
         }
         lines.push(String::new());
-        lines.push(if lobby.me_ready { "Enter: not ready after all".into() } else { "Enter: ready".into() });
+        lines.push(if lobby.me_ready {
+            "Enter: not ready after all".into()
+        } else {
+            "Enter: ready".into()
+        });
         lines.push("The game starts when everyone is ready.".into());
         Some(lines.join("\n"))
     } else {
@@ -1056,10 +1395,23 @@ fn lobby_panel(
     let Some(text) = text else { return };
     let sb = &data.cfg.sidebar;
     commands.spawn((
-        Node { position_type: PositionType::Absolute, left: px(sb.width + 24.0), top: px(70), padding: UiRect::all(px(10)), ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(sb.width + 24.0),
+            top: px(70),
+            padding: UiRect::all(px(10)),
+            ..default()
+        },
         BackgroundColor(Color::srgba(0.05, 0.05, 0.12, 0.92)),
         LobbyPanel,
-        children![(Text::new(text), TextFont { font_size: (sb.font_size + 2.0).into(), ..default() }, TextColor(Color::srgb(1.0, 0.95, 0.8)))],
+        children![(
+            Text::new(text),
+            TextFont {
+                font_size: (sb.font_size + 2.0).into(),
+                ..default()
+            },
+            TextColor(Color::srgb(1.0, 0.95, 0.8))
+        )],
     ));
 }
 
@@ -1106,23 +1458,64 @@ struct Effect {
 struct StreamSpark(u32);
 
 /// Start an effect animation at `pos`; none when the type or label is missing.
-fn spawn_effect(commands: &mut Commands, data: &GameData, lib: &mut ShapeLibrary, images: &mut Assets<Image>, layouts: &mut Assets<TextureAtlasLayout>, fx: &islefall_sim::config::EffectSprite, pos: Vec2, z: f32) {
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
-    let Some(shape) = lib.get_or_load(&data.install, palette, &fx.kind, images, layouts) else { return };
+fn spawn_effect(
+    commands: &mut Commands,
+    data: &GameData,
+    lib: &mut ShapeLibrary,
+    images: &mut Assets<Image>,
+    layouts: &mut Assets<TextureAtlasLayout>,
+    fx: &islefall_sim::config::EffectSprite,
+    pos: Vec2,
+    z: f32,
+) {
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
+    let Some(shape) = lib.get_or_load(&data.install, palette, &fx.kind, images, layouts) else {
+        return;
+    };
     let sequence: Vec<usize> = (0..shape.labels.len())
-        .filter(|&i| shape.labels[i].eq_ignore_ascii_case(&fx.label) && !shape.flags[i].iter().any(|f| data.cfg.animation.hidden_flags.iter().any(|h| h.eq_ignore_ascii_case(f))))
+        .filter(|&i| {
+            shape.labels[i].eq_ignore_ascii_case(&fx.label)
+                && !shape.flags[i].iter().any(|f| {
+                    data.cfg
+                        .animation
+                        .hidden_flags
+                        .iter()
+                        .any(|h| h.eq_ignore_ascii_case(f))
+                })
+        })
         .collect();
-    let Some(&first) = sequence.first() else { return };
+    let Some(&first) = sequence.first() else {
+        return;
+    };
     commands.spawn((
-        Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: first }),
+        Sprite::from_atlas_image(
+            shape.image.clone(),
+            TextureAtlas {
+                layout: shape.layout.clone(),
+                index: first,
+            },
+        ),
         shape.frames[first].anchor(),
         Transform::from_translation(pos.extend(z)),
-        Effect { sequence, frames: shape.frames.clone(), step: 0, clock: 0.0 },
+        Effect {
+            sequence,
+            frames: shape.frames.clone(),
+            step: 0,
+            clock: 0.0,
+        },
     ));
 }
 
 /// Step every effect and remove the ones that have ended.
-fn run_effects(mut commands: Commands, data: Res<GameData>, time: Res<Time>, mut effects: Query<(Entity, &mut Effect, &mut Sprite, &mut Anchor)>) {
+fn run_effects(
+    mut commands: Commands,
+    data: Res<GameData>,
+    time: Res<Time>,
+    mut effects: Query<(Entity, &mut Effect, &mut Sprite, &mut Anchor)>,
+) {
     let frame_time = 1.0 / data.cfg.effects.fps.max(1.0);
     for (e, mut fx, mut sprite, mut anchor) in &mut effects {
         fx.clock += time.delta_secs();
@@ -1162,14 +1555,23 @@ fn earned_numbers(
     happenings: Res<Happenings>,
     mut shown: Query<(Entity, &mut EarnedNumber, &mut Transform, &mut TextColor)>,
 ) {
-    let Some(cfg) = data.cfg.hud.earned.as_ref() else { return };
+    let Some(cfg) = data.cfg.hud.earned.as_ref() else {
+        return;
+    };
     let g = data.grid();
     let c = cfg.colour;
-    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Earned && e.owner == player.id) {
+    for e in happenings
+        .0
+        .iter()
+        .filter(|e| e.what == islefall_sim::EventKind::Earned && e.owner == player.id)
+    {
         let from = cell_to_world(e.at, g) + Vec2::new(0.0, g.cell_h as f32);
         commands.spawn((
             Text2d::new(e.amount.to_string()),
-            TextFont { font_size: cfg.size.into(), ..default() },
+            TextFont {
+                font_size: cfg.size.into(),
+                ..default()
+            },
             TextColor(Color::srgba(c[0], c[1], c[2], c[3])),
             Anchor::BOTTOM_CENTER,
             Transform::from_translation(from.extend(Z_UNIT + 4.0)),
@@ -1217,7 +1619,9 @@ fn structure_effects(
         }
         let mut travelling: HashMap<u32, Vec2> = HashMap::new();
         for i in 0..w.structures.len() {
-            let Some((way, along)) = w.stream_travel(i) else { continue };
+            let Some((way, along)) = w.stream_travel(i) else {
+                continue;
+            };
             let at = along * (way.len() - 1) as f32;
             let (k, t) = ((at.floor() as usize).min(way.len() - 1), at.fract());
             let from = cell_to_world(way[k], g);
@@ -1234,22 +1638,63 @@ fn structure_effects(
             }
         }
         if let Some(flare) = &fx.building {
-            let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+            let palette = data
+                .install
+                .palette(&data.palette)
+                .expect("palette checked at start-up");
             for (id, pos) in &travelling {
                 if have.contains_key(id) {
-                    if rng.get_or_insert_with(|| Pcg32::seed_from_u64(0x5851_F42D_4C95_7F2D)).random::<f32>() < fx.stream_trail * time.delta_secs() {
-                        spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, flare, *pos, Z_UNIT + 1.4);
+                    if rng
+                        .get_or_insert_with(|| Pcg32::seed_from_u64(0x5851_F42D_4C95_7F2D))
+                        .random::<f32>()
+                        < fx.stream_trail * time.delta_secs()
+                    {
+                        spawn_effect(
+                            &mut commands,
+                            &data,
+                            &mut lib,
+                            &mut images,
+                            &mut layouts,
+                            flare,
+                            *pos,
+                            Z_UNIT + 1.4,
+                        );
                     }
                     continue;
                 }
-                let Some(shape) = lib.get_or_load(&data.install, palette, &flare.kind, &mut images, &mut layouts) else { continue };
-                let sequence: Vec<usize> = (0..shape.labels.len()).filter(|&i| shape.labels[i].eq_ignore_ascii_case(&flare.label)).collect();
-                let Some(&first) = sequence.first() else { continue };
+                let Some(shape) = lib.get_or_load(
+                    &data.install,
+                    palette,
+                    &flare.kind,
+                    &mut images,
+                    &mut layouts,
+                ) else {
+                    continue;
+                };
+                let sequence: Vec<usize> = (0..shape.labels.len())
+                    .filter(|&i| shape.labels[i].eq_ignore_ascii_case(&flare.label))
+                    .collect();
+                let Some(&first) = sequence.first() else {
+                    continue;
+                };
                 commands.spawn((
-                    Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: first }),
+                    Sprite::from_atlas_image(
+                        shape.image.clone(),
+                        TextureAtlas {
+                            layout: shape.layout.clone(),
+                            index: first,
+                        },
+                    ),
                     shape.frames[first].anchor(),
                     Transform::from_translation(pos.extend(Z_UNIT + 1.5)),
-                    ShapeSprite { sequence, frames: shape.frames.clone(), step: 0, playing: true, once: false, rest: None },
+                    ShapeSprite {
+                        sequence,
+                        frames: shape.frames.clone(),
+                        step: 0,
+                        playing: true,
+                        once: false,
+                        rest: None,
+                    },
                     StreamSpark(*id),
                 ));
             }
@@ -1257,24 +1702,69 @@ fn structure_effects(
     }
     // A unit killed where it stood; one whose ground fell just falls.
     if let (Some(bang), Some(w)) = (&fx.unit_lost, sim.world.as_ref()) {
-        for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::UnitLost && w.is_ground(e.at)) {
+        for e in happenings
+            .0
+            .iter()
+            .filter(|e| e.what == islefall_sim::EventKind::UnitLost && w.is_ground(e.at))
+        {
             let pos = cell_to_world(e.at, g) + Vec2::new(g.cell_w as f32 * 0.5, 0.0);
-            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, bang, pos, Z_UNIT + 3.0);
+            spawn_effect(
+                &mut commands,
+                &data,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+                bang,
+                pos,
+                Z_UNIT + 3.0,
+            );
         }
     }
     // An aerial attacker's blow where it lands.
-    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Hit) {
+    for e in happenings
+        .0
+        .iter()
+        .filter(|e| e.what == islefall_sim::EventKind::Hit)
+    {
         if let Some(art) = fx.strikes.get(&e.kind) {
-            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, art, cell_to_world(e.at, g), Z_UNIT + 3.0);
+            spawn_effect(
+                &mut commands,
+                &data,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+                art,
+                cell_to_world(e.at, g),
+                Z_UNIT + 3.0,
+            );
         }
     }
-    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Destroyed) {
+    for e in happenings
+        .0
+        .iter()
+        .filter(|e| e.what == islefall_sim::EventKind::Destroyed)
+    {
         if let Some(art) = fire_art.as_ref().filter(|_| mode.blast) {
             let rules = data.rules(&e.kind);
             // The event's cell is the footprint's middle; the picture stands taller than that.
-            art.blast(&mut commands, &data, rules.foot_x.max(rules.foot_y), cell_to_world(e.at, g) + Vec2::new(0.0, g.cell_h as f32 * 0.5), Z_UNIT + 3.0);
+            art.blast(
+                &mut commands,
+                &data,
+                rules.foot_x.max(rules.foot_y),
+                cell_to_world(e.at, g) + Vec2::new(0.0, g.cell_h as f32 * 0.5),
+                Z_UNIT + 3.0,
+            );
         } else if let Some(boom) = &fx.destroyed {
-            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, boom, cell_to_world(e.at, g), Z_UNIT + 3.0);
+            spawn_effect(
+                &mut commands,
+                &data,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+                boom,
+                cell_to_world(e.at, g),
+                Z_UNIT + 3.0,
+            );
         }
     }
     let Some(w) = sim.world.as_ref() else { return };
@@ -1282,14 +1772,35 @@ fn structure_effects(
     let mut next = || rng.random::<f32>();
     // A Spell that lands with a picture: meteors or lightning scattered
     // over the cells it reaches, a few per cast.
-    for e in happenings.0.iter().filter(|e| e.what == islefall_sim::EventKind::Cast) {
-        let Some(art) = data.cfg.spells.effects.get(&e.kind).and_then(|x| x.effect.clone()) else { continue };
+    for e in happenings
+        .0
+        .iter()
+        .filter(|e| e.what == islefall_sim::EventKind::Cast)
+    {
+        let Some(art) = data
+            .cfg
+            .spells
+            .effects
+            .get(&e.kind)
+            .and_then(|x| x.effect.clone())
+        else {
+            continue;
+        };
         let range = data.rules(&e.kind).spell_range.max(1);
         let strikes = (range * range / 4).clamp(1, 12);
         for _ in 0..strikes {
             let dx = ((next() * 2.0 - 1.0) * range as f32).round() as i32;
             let dy = ((next() * 2.0 - 1.0) * range as f32).round() as i32;
-            spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, &art, cell_to_world(e.at.offset(dx, dy), g), Z_UNIT + 3.0);
+            spawn_effect(
+                &mut commands,
+                &data,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+                &art,
+                cell_to_world(e.at.offset(dx, dy), g),
+                Z_UNIT + 3.0,
+            );
         }
     }
     let Some(sparkle) = &fx.building else { return };
@@ -1302,8 +1813,20 @@ fn structure_effects(
         let (hx, hy) = s.cell.top_left_px(g);
         let left = hx as f32 - ((s.foot_x - 1) * g.cell_w) as f32;
         let top = hy as f32 - ((s.foot_y - 1) * g.cell_h) as f32;
-        let pos = Vec2::new(left + next() * (s.foot_x * g.cell_w) as f32, -(top + next() * (s.foot_y * g.cell_h) as f32));
-        spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, sparkle, pos, Z_UNIT + 1.5);
+        let pos = Vec2::new(
+            left + next() * (s.foot_x * g.cell_w) as f32,
+            -(top + next() * (s.foot_y * g.cell_h) as f32),
+        );
+        spawn_effect(
+            &mut commands,
+            &data,
+            &mut lib,
+            &mut images,
+            &mut layouts,
+            sparkle,
+            pos,
+            Z_UNIT + 1.5,
+        );
     }
 }
 
@@ -1333,12 +1856,16 @@ const ICON_PNG: &[u8] = include_bytes!("../../../assets/islefall_64.png");
 fn window_icon(windows: Option<NonSend<bevy::winit::WinitWindows>>, mut done: Local<bool>) {
     // The winit windows exist only once the event loop runs, a frame or
     // two after start-up (and never in a headless run).
-    let Some(windows) = windows.filter(|w| !w.windows.is_empty()) else { return };
+    let Some(windows) = windows.filter(|w| !w.windows.is_empty()) else {
+        return;
+    };
     if *done {
         return;
     }
     let icon = (|| {
-        let mut reader = png::Decoder::new(std::io::Cursor::new(ICON_PNG)).read_info().ok()?;
+        let mut reader = png::Decoder::new(std::io::Cursor::new(ICON_PNG))
+            .read_info()
+            .ok()?;
         let mut buf = vec![0; reader.output_buffer_size()?];
         let info = reader.next_frame(&mut buf).ok()?;
         if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
@@ -1426,12 +1953,19 @@ struct Solid(Handle<Image>);
 
 /// A sprite of one colour and size.
 fn solid(white: &Solid, color: Color, size: Vec2) -> Sprite {
-    Sprite { image: white.0.clone(), color, custom_size: Some(size), ..default() }
+    Sprite {
+        image: white.0.clone(),
+        color,
+        custom_size: Some(size),
+        ..default()
+    }
 }
 
 /// Where the game's own data lives.
 fn whoami() -> String {
-    std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "player".into())
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "player".into())
 }
 
 fn data_dir() -> PathBuf {
@@ -1457,23 +1991,54 @@ fn main() {
     }
     let dir = match std::env::var_os("NETSTORM_DIR") {
         Some(d) => PathBuf::from(d),
-        None => fail("NETSTORM_DIR is not set; point it at a NetStorm installation (the directory holding d/ and netstorm.tarc)"),
+        None => fail(
+            "NETSTORM_DIR is not set; point it at a NetStorm installation (the directory holding d/ and netstorm.tarc)",
+        ),
     };
     let data = data_dir();
-    let cfg = Config::load(data.join("rules.toml")).unwrap_or_else(|e| fail(format!("{}: {e}", data.join("rules.toml").display())));
+    let cfg = Config::load(data.join("rules.toml"))
+        .unwrap_or_else(|e| fail(format!("{}: {e}", data.join("rules.toml").display())));
     let (art_generated, art_ground) = (cfg.fringe.generated, cfg.fringe.generated_ground);
-    let (art_fire, art_blast, art_islets) = (cfg.effects.generated_fire, cfg.effects.generated_blast, cfg.fringe.generated_islets);
-    let scripts = Scripts::load(data.join("scripts/rules.rhai")).unwrap_or_else(|e| fail(format!("{}: {e}", data.join("scripts/rules.rhai").display())));
-    let install = Installation::load(&dir).unwrap_or_else(|e| fail(format!("failed to load NetStorm data from {}: {e}", dir.display())));
+    let (art_fire, art_blast, art_islets) = (
+        cfg.effects.generated_fire,
+        cfg.effects.generated_blast,
+        cfg.fringe.generated_islets,
+    );
+    let scripts = Scripts::load(data.join("scripts/rules.rhai")).unwrap_or_else(|e| {
+        fail(format!(
+            "{}: {e}",
+            data.join("scripts/rules.rhai").display()
+        ))
+    });
+    let install = Installation::load(&dir).unwrap_or_else(|e| {
+        fail(format!(
+            "failed to load NetStorm data from {}: {e}",
+            dir.display()
+        ))
+    });
     let campaign = Campaign::from_env(&install);
     let map_name = match &campaign {
         Some(c) => c.fort.clone(),
         None => std::env::var("ISLEFALL_MAP").unwrap_or_else(|_| "demo".into()),
     };
-    let mut map = load_map(&data, &cfg, &scripts, &install, &map_name, campaign.as_ref().map(|c| &c.mission)).unwrap_or_else(|e| fail(e));
+    let mut map = load_map(
+        &data,
+        &cfg,
+        &scripts,
+        &install,
+        &map_name,
+        campaign.as_ref().map(|c| &c.mission),
+    )
+    .unwrap_or_else(|e| fail(e));
     // A purse of your own choosing, whatever the map or mission grants.
-    if let Some(power) = std::env::var("ISLEFALL_POWER").ok().and_then(|p| p.trim().parse::<i32>().ok()) {
-        info!("starting with {power} Storm Power instead of {}", map.start_power);
+    if let Some(power) = std::env::var("ISLEFALL_POWER")
+        .ok()
+        .and_then(|p| p.trim().parse::<i32>().ok())
+    {
+        info!(
+            "starting with {power} Storm Power instead of {}",
+            map.start_power
+        );
         map.start_power = power;
     }
     if let Ok(out) = std::env::var("ISLEFALL_MAP_EXPORT") {
@@ -1482,9 +2047,14 @@ fn main() {
             Err(e) => warn!("cannot write {out}: {e}"),
         }
     }
-    let palette = std::env::var("ISLEFALL_PALETTE").unwrap_or_else(|_| cfg.controls.palette.clone());
+    let palette =
+        std::env::var("ISLEFALL_PALETTE").unwrap_or_else(|_| cfg.controls.palette.clone());
     if install.palette(&palette).is_none() {
-        fail(format!("palette {palette} not found in {}/d; available: {:?}", dir.display(), install.palettes.keys().collect::<Vec<_>>()));
+        fail(format!(
+            "palette {palette} not found in {}/d; available: {:?}",
+            dir.display(),
+            install.palettes.keys().collect::<Vec<_>>()
+        ));
     }
     let mode = match std::env::var("ISLEFALL_MODE").as_deref() {
         Ok("viewer") => Mode::Viewer,
@@ -1492,8 +2062,14 @@ fn main() {
     };
     let tick_hz = cfg.sim.tick_hz;
     let frame_seconds = 1.0 / cfg.controls.animation_fps.max(0.1);
-    let screenshot_at = std::env::var("ISLEFALL_SCREENSHOT_AT").ok().and_then(|s| s.parse().ok()).unwrap_or(cfg.controls.screenshot_seconds);
-    let volume = std::env::var("ISLEFALL_VOLUME").ok().and_then(|s| s.parse().ok()).unwrap_or(cfg.sounds.volume);
+    let screenshot_at = std::env::var("ISLEFALL_SCREENSHOT_AT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(cfg.controls.screenshot_seconds);
+    let volume = std::env::var("ISLEFALL_VOLUME")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(cfg.sounds.volume);
     let sky_first = cfg.sounds.ambient.sky_seconds[0];
     let background = cfg.sky.background;
     let mut recording = Recording::default();
@@ -1504,14 +2080,25 @@ fn main() {
         bytes.extend(std::fs::read(data.join("scripts/rules.rhai")).unwrap_or_default());
         // The map as loaded, so a scenario or a seeded map agrees between clients too.
         bytes.extend(format!("{map:?}").into_bytes());
-        let hello = islefall_net::ClientMsg::Hello { protocol: islefall_net::PROTOCOL, name: name.clone(), map: map_name.clone(), data_hash: islefall_net::data_hash(&bytes) };
-        let net = Net::connect(&addr, hello).unwrap_or_else(|e| fail(format!("cannot join {addr}: {e}")));
+        let hello = islefall_net::ClientMsg::Hello {
+            protocol: islefall_net::PROTOCOL,
+            name: name.clone(),
+            map: map_name.clone(),
+            data_hash: islefall_net::data_hash(&bytes),
+        };
+        let net =
+            Net::connect(&addr, hello).unwrap_or_else(|e| fail(format!("cannot join {addr}: {e}")));
         // Scripts and tests say they are ready at once; a player presses Enter in the lobby.
         let ready = std::env::var("ISLEFALL_READY").is_ok_and(|v| v == "1");
         if ready {
             net.send(islefall_net::ClientMsg::Ready(true));
         }
-        lobby = Lobby { open: true, server: addr.clone(), me_ready: ready, players: Vec::new() };
+        lobby = Lobby {
+            open: true,
+            server: addr.clone(),
+            me_ready: ready,
+            players: Vec::new(),
+        };
         info!("joined {addr} as {name}; waiting in the lobby");
         recording.net = Some(net);
     }
@@ -1520,14 +2107,28 @@ fn main() {
         recording.undo_depth = cfg.controls.undo_depth;
     }
     if let Some(path) = std::env::var_os("ISLEFALL_RECORD") {
-        recording.record = Some((PathBuf::from(path), Replay { map: map_name.clone(), commands: Vec::new() }));
+        recording.record = Some((
+            PathBuf::from(path),
+            Replay {
+                map: map_name.clone(),
+                commands: Vec::new(),
+            },
+        ));
     }
     if let Some(path) = std::env::var_os("ISLEFALL_REPLAY") {
-        let replay = Replay::load(&path).unwrap_or_else(|e| fail(format!("{}: {e}", PathBuf::from(&path).display())));
+        let replay = Replay::load(&path)
+            .unwrap_or_else(|e| fail(format!("{}: {e}", PathBuf::from(&path).display())));
         if replay.map != map_name {
-            warn!("replay was recorded on map {} but this is {map_name}", replay.map);
+            warn!(
+                "replay was recorded on map {} but this is {map_name}",
+                replay.map
+            );
         }
-        info!("replaying {} commands from {}", replay.commands.len(), PathBuf::from(&path).display());
+        info!(
+            "replaying {} commands from {}",
+            replay.commands.len(),
+            PathBuf::from(&path).display()
+        );
         recording.replay = Some(replay);
     }
 
@@ -1536,18 +2137,37 @@ fn main() {
         DefaultPlugins
             .set(ImagePlugin::default_nearest())
             .set(WindowPlugin {
-                primary_window: Some(Window { title: "Islefall".into(), ..default() }),
+                primary_window: Some(Window {
+                    title: "Islefall".into(),
+                    ..default()
+                }),
                 ..default()
             }),
     )
     .insert_resource(lobby)
-    .insert_resource(GameData { install, cfg, scripts, palette, map, data_dir: data.clone() })
+    .insert_resource(GameData {
+        install,
+        cfg,
+        scripts,
+        palette,
+        map,
+        data_dir: data.clone(),
+    })
     .insert_resource(GlobalVolume::new(Volume::Linear(volume)))
-    .insert_resource(ClearColor(Color::srgb(background[0], background[1], background[2])))
+    .insert_resource(ClearColor(Color::srgb(
+        background[0],
+        background[1],
+        background[2],
+    )))
     .insert_resource(Sky {
         timer: Timer::from_seconds(sky_first, TimerMode::Once),
         // Presentation only, never the simulation: seeded from the clock.
-        rng: Pcg32::seed_from_u64(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7)),
+        rng: Pcg32::seed_from_u64(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(7),
+        ),
     })
     .insert_resource(mode)
     .insert_resource(Time::<Fixed>::from_hz(tick_hz as f64))
@@ -1555,7 +2175,11 @@ fn main() {
     .init_resource::<Sim>()
     .init_resource::<Status>()
     .insert_resource(recording)
-    .insert_resource(Player { tool: Tool::Empty, selected: 0, id: 0 })
+    .insert_resource(Player {
+        tool: Tool::Empty,
+        selected: 0,
+        id: 0,
+    })
     .insert_resource(Viewer {
         type_index: 0,
         animation: 0,
@@ -1564,48 +2188,141 @@ fn main() {
         paused: campaign.as_ref().is_some_and(|c| c.waits()),
     })
     .insert_resource(CampaignState(campaign))
-    .insert_resource(ArtMode { generated: art_generated, ground: art_ground, fire: art_fire, blast: art_blast, islets: art_islets })
+    .insert_resource(ArtMode {
+        generated: art_generated,
+        ground: art_ground,
+        fire: art_fire,
+        blast: art_blast,
+        islets: art_islets,
+    })
     .init_resource::<ConstructionCache>()
     .add_systems(Startup, setup)
     .add_systems(Startup, fire::make_fire_art)
-    .add_systems(Update, fire::run_flickers.run_if(resource_equals(Mode::Island)))
-    .add_systems(Update, shatter::fall.after(sync_platforms).after(sync_bridges).run_if(resource_equals(Mode::Island)))
+    .add_systems(
+        Update,
+        fire::run_flickers.run_if(resource_equals(Mode::Island)),
+    )
+    .add_systems(
+        Update,
+        shatter::fall
+            .after(sync_platforms)
+            .after(sync_bridges)
+            .run_if(resource_equals(Mode::Island)),
+    )
     .add_systems(Update, stalled_shells.run_if(resource_equals(Mode::Island)))
     .add_systems(Update, window_icon)
     .add_systems(Update, quit_keys)
-    .add_systems(Startup, move |mut commands: Commands, game: Res<GameData>| {
-        commands.insert_resource(SoundBank::scan(&game.install.root.join(&game.cfg.sounds.dir), &game.cfg.sounds, &data));
-    })
-    .add_systems(Startup, |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
-        let star = make_star(&mut images);
-        commands.insert_resource(RingImage(star));
-    })
+    .add_systems(
+        Startup,
+        move |mut commands: Commands, game: Res<GameData>| {
+            commands.insert_resource(SoundBank::scan(
+                &game.install.root.join(&game.cfg.sounds.dir),
+                &game.cfg.sounds,
+                &data,
+            ));
+        },
+    )
+    .add_systems(
+        Startup,
+        |mut commands: Commands, mut images: ResMut<Assets<Image>>| {
+            let star = make_star(&mut images);
+            commands.insert_resource(RingImage(star));
+        },
+    )
     .add_systems(FixedUpdate, sim_step.run_if(resource_equals(Mode::Island)))
     .add_systems(Update, (common_keys, animate, auto_screenshot))
     .add_systems(
         Update,
-        (camera_keys, undo_key, art_toggle, tool_keys, mouse_actions, bridge_keys, save_keys, ghost, title, hud, knowledge_chooser, lobby_panel, campaign_panel, overlays, sync_units, sync_bridges, sync_structures, sync_platforms, sync_energy_rings)
+        (
+            camera_keys,
+            undo_key,
+            art_toggle,
+            tool_keys,
+            mouse_actions,
+            bridge_keys,
+            save_keys,
+            ghost,
+            title,
+            hud,
+            knowledge_chooser,
+            lobby_panel,
+            campaign_panel,
+            overlays,
+            sync_units,
+            sync_bridges,
+            sync_structures,
+            sync_platforms,
+            sync_energy_rings,
+        )
             .run_if(resource_equals(Mode::Island)),
     )
     .add_systems(
         Update,
-        (sidebar_update, sidebar_clicks.before(mouse_actions), minimap.after(camera_keys)).run_if(resource_equals(Mode::Island)),
+        (
+            sidebar_update,
+            sidebar_clicks.before(mouse_actions),
+            minimap.after(camera_keys),
+        )
+            .run_if(resource_equals(Mode::Island)),
     )
-    .add_systems(Update, (tint_shells, animate_structures, turn_turrets.after(animate).after(animate_structures), drift_stars, burning, projectiles.before(overlays), structure_effects, run_effects, villagers::villagers, earned_numbers).after(sync_structures).run_if(resource_equals(Mode::Island)))
-    .add_systems(Update, collect_events.after(mouse_actions).after(bridge_keys).after(tool_keys).before(play_sounds).before(structure_effects).run_if(resource_equals(Mode::Island)))
+    .add_systems(
+        Update,
+        (
+            tint_shells,
+            animate_structures,
+            turn_turrets.after(animate).after(animate_structures),
+            drift_stars,
+            burning,
+            projectiles.before(overlays),
+            structure_effects,
+            run_effects,
+            villagers::villagers,
+            earned_numbers,
+        )
+            .after(sync_structures)
+            .run_if(resource_equals(Mode::Island)),
+    )
+    .add_systems(
+        Update,
+        collect_events
+            .after(mouse_actions)
+            .after(bridge_keys)
+            .after(tool_keys)
+            .before(play_sounds)
+            .before(structure_effects)
+            .run_if(resource_equals(Mode::Island)),
+    )
     .init_resource::<Landed>()
     .init_resource::<Happenings>()
     .init_resource::<MinimapFrame>()
-    .add_systems(Update, (play_sounds.after(mouse_actions).after(bridge_keys), sync_loops, ambient, footsteps.after(animate), drift_sky.after(camera_keys)).run_if(resource_equals(Mode::Island)))
+    .add_systems(
+        Update,
+        (
+            play_sounds.after(mouse_actions).after(bridge_keys),
+            sync_loops,
+            ambient,
+            footsteps.after(animate),
+            drift_sky.after(camera_keys),
+        )
+            .run_if(resource_equals(Mode::Island)),
+    )
     .add_systems(Update, viewer_keys.run_if(resource_equals(Mode::Viewer)));
     if let Ok(path) = std::env::var("ISLEFALL_SCREENSHOT") {
-        app.insert_resource(AutoScreenshot { path, delay: Timer::from_seconds(screenshot_at, TimerMode::Once) });
+        app.insert_resource(AutoScreenshot {
+            path,
+            delay: Timer::from_seconds(screenshot_at, TimerMode::Once),
+        });
     }
     app.run();
 }
 
 /// One frame of a type as an image of its own, for the panel's art.
-fn frame_image(data: &GameData, stem: &str, frame: usize, images: &mut Assets<Image>) -> Option<(Handle<Image>, UVec2)> {
+fn frame_image(
+    data: &GameData,
+    stem: &str,
+    frame: usize,
+    images: &mut Assets<Image>,
+) -> Option<(Handle<Image>, UVec2)> {
     let palette = data.install.palette(&data.palette)?;
     let records = data.install.shape_records(stem)?;
     let offset = *records.images.get(frame)?;
@@ -1625,7 +2342,11 @@ fn frame_image(data: &GameData, stem: &str, frame: usize, images: &mut Assets<Im
         }
     }
     let mut image = Image::new(
-        bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        bevy::render::render_resource::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         bevy::render::render_resource::TextureDimension::D2,
         rgba,
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -1680,14 +2401,23 @@ fn colour(cfg: &islefall_sim::config::Sidebar, name: &str) -> Color {
 }
 
 /// Build the panel: counter, piece queue, build list, minimap.
-fn spawn_sidebar(commands: &mut Commands, data: &GameData, lib: &mut ShapeLibrary, images: &mut Assets<Image>, layouts: &mut Assets<TextureAtlasLayout>) {
+fn spawn_sidebar(
+    commands: &mut Commands,
+    data: &GameData,
+    lib: &mut ShapeLibrary,
+    images: &mut Assets<Image>,
+    layouts: &mut Assets<TextureAtlasLayout>,
+) {
     let sb = &data.cfg.sidebar;
     let width = sb.width;
     let back = frame_image(data, &sb.art, sb.back_frame, images);
     let counter = frame_image(data, &sb.art, sb.counter_frame, images);
     let ruler = frame_image(data, &sb.art, sb.ruler_frame, images);
     let crystal = frame_image(data, &sb.crystal, 0, images);
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     let mut root = commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -1707,91 +2437,266 @@ fn spawn_sidebar(commands: &mut Commands, data: &GameData, lib: &mut ShapeLibrar
     root.with_children(|panel| {
         if let Some((back, _)) = &back {
             panel.spawn((
-                ImageNode { image: back.clone(), image_mode: NodeImageMode::Tiled { tile_x: true, tile_y: true, stretch_value: 1.0 }, ..default() },
-                Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100), height: percent(100), ..default() },
+                ImageNode {
+                    image: back.clone(),
+                    image_mode: NodeImageMode::Tiled {
+                        tile_x: true,
+                        tile_y: true,
+                        stretch_value: 1.0,
+                    },
+                    ..default()
+                },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0),
+                    top: px(0),
+                    width: percent(100),
+                    height: percent(100),
+                    ..default()
+                },
             ));
         }
         if let Some((ruler, size)) = &ruler {
             panel.spawn((
-                ImageNode { image: ruler.clone(), color: Color::srgba(1.0, 1.0, 1.0, 0.6), ..default() },
-                Node { position_type: PositionType::Absolute, left: px((width - size.x as f32) / 2.0), top: px(0), width: px(size.x as f32), height: px(size.y as f32), ..default() },
+                ImageNode {
+                    image: ruler.clone(),
+                    color: Color::srgba(1.0, 1.0, 1.0, 0.6),
+                    ..default()
+                },
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px((width - size.x as f32) / 2.0),
+                    top: px(0),
+                    width: px(size.x as f32),
+                    height: px(size.y as f32),
+                    ..default()
+                },
             ));
         }
         // Storm Power.
-        let mut counter_node = Node { width: percent(100), height: px(30), align_items: AlignItems::Center, justify_content: JustifyContent::Center, column_gap: px(6), ..default() };
+        let mut counter_node = Node {
+            width: percent(100),
+            height: px(30),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            column_gap: px(6),
+            ..default()
+        };
         let mut row = match &counter {
             Some((img, _)) => {
                 counter_node.padding = UiRect::axes(px(8), px(2));
-                panel.spawn((ImageNode { image: img.clone(), image_mode: NodeImageMode::Stretch, ..default() }, counter_node))
+                panel.spawn((
+                    ImageNode {
+                        image: img.clone(),
+                        image_mode: NodeImageMode::Stretch,
+                        ..default()
+                    },
+                    counter_node,
+                ))
             }
-            None => panel.spawn((BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)), counter_node)),
+            None => panel.spawn((
+                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.5)),
+                counter_node,
+            )),
         };
         row.with_children(|r| {
-            r.spawn((Text::new("0"), TextFont { font_size: 20.0.into(), ..default() }, TextColor(Color::srgb(0.95, 0.2, 0.2)), PowerText));
+            r.spawn((
+                Text::new("0"),
+                TextFont {
+                    font_size: 20.0.into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(0.95, 0.2, 0.2)),
+                PowerText,
+            ));
             if let Some((c, size)) = &crystal {
-                r.spawn((ImageNode::new(c.clone()), Node { width: px(size.x as f32), height: px(size.y as f32), ..default() }));
+                r.spawn((
+                    ImageNode::new(c.clone()),
+                    Node {
+                        width: px(size.x as f32),
+                        height: px(size.y as f32),
+                        ..default()
+                    },
+                ));
             }
         });
         // The piece queue.
-        panel.spawn((Node { width: percent(100), flex_wrap: FlexWrap::Wrap, column_gap: px(6), row_gap: px(6), justify_content: JustifyContent::Center, ..default() }, PieceBox));
+        panel.spawn((
+            Node {
+                width: percent(100),
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(6),
+                row_gap: px(6),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            PieceBox,
+        ));
         // The build list.
         let icon = sb.icon_size;
-        let entries: Vec<(String, bool)> = data.cfg.controls.build_tools.iter().map(|t| (t.clone(), false)).chain(data.cfg.controls.unit_tools.iter().map(|t| (t.clone(), true))).collect();
-        panel.spawn((Node { width: percent(100), flex_direction: FlexDirection::Column, row_gap: px(2), flex_grow: 1.0, overflow: Overflow::clip(), ..default() },)).with_children(|list| {
-            for (stem, spawn) in entries {
-                let def = data.install.type_def(&stem);
-                let name = def.and_then(|d| d.get_str("description")).unwrap_or(stem.as_str()).to_string();
-                let cost = def.and_then(|d| d.get_i64("cost")).unwrap_or(0);
-                let shape = lib.get_or_load(&data.install, palette, &stem, images, layouts);
-                let icon_frame = shape.and_then(|sh| {
-                    let n = sh.labels.len();
-                    let gump = (0..n).find(|&i| sh.flags[i].iter().any(|f| f.eq_ignore_ascii_case("gumpframe")));
-                    let default = (0..n).find(|&i| sh.flags[i].iter().any(|f| f.eq_ignore_ascii_case("default")));
-                    gump.or(default).map(|i| (sh.image.clone(), sh.layout.clone(), i, sh.frames[i].size))
-                });
-                let mut b = list.spawn((
-                    Button,
-                    Node { width: percent(100), height: px(icon + 4.0), align_items: AlignItems::Center, column_gap: px(6), padding: UiRect::all(px(2)), ..default() },
-                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
-                    BuildButton { stem: stem.clone(), spawn },
-                ));
-                b.with_children(|row| {
-                    match icon_frame {
-                        Some((image, layout, index, size)) => {
-                            let scale = (icon / size.x.max(1) as f32).min(icon / size.y.max(1) as f32).min(1.5);
-                            row.spawn((
-                                ImageNode { image, texture_atlas: Some(TextureAtlas { layout, index }), image_mode: NodeImageMode::Stretch, ..default() },
-                                Node { width: px(size.x as f32 * scale), height: px(size.y as f32 * scale), flex_shrink: 0.0, ..default() },
-                            ));
-                        }
-                        None => {
-                            row.spawn((Node { width: px(icon), height: px(icon), ..default() }, BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3))));
-                        }
-                    }
-                    row.spawn((Node { flex_direction: FlexDirection::Column, ..default() },)).with_children(|col| {
-                        col.spawn((Text::new(name), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::WHITE)));
-                        col.spawn((Text::new(if cost > 0 { cost.to_string() } else { String::new() }), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::srgb(1.0, 0.85, 0.3)), BuildCost { stem: stem.clone(), cost }));
+        let entries: Vec<(String, bool)> = data
+            .cfg
+            .controls
+            .build_tools
+            .iter()
+            .map(|t| (t.clone(), false))
+            .chain(
+                data.cfg
+                    .controls
+                    .unit_tools
+                    .iter()
+                    .map(|t| (t.clone(), true)),
+            )
+            .collect();
+        panel
+            .spawn((Node {
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2),
+                flex_grow: 1.0,
+                overflow: Overflow::clip(),
+                ..default()
+            },))
+            .with_children(|list| {
+                for (stem, spawn) in entries {
+                    let def = data.install.type_def(&stem);
+                    let name = def
+                        .and_then(|d| d.get_str("description"))
+                        .unwrap_or(stem.as_str())
+                        .to_string();
+                    let cost = def.and_then(|d| d.get_i64("cost")).unwrap_or(0);
+                    let shape = lib.get_or_load(&data.install, palette, &stem, images, layouts);
+                    let icon_frame = shape.and_then(|sh| {
+                        let n = sh.labels.len();
+                        let gump = (0..n).find(|&i| {
+                            sh.flags[i]
+                                .iter()
+                                .any(|f| f.eq_ignore_ascii_case("gumpframe"))
+                        });
+                        let default = (0..n).find(|&i| {
+                            sh.flags[i]
+                                .iter()
+                                .any(|f| f.eq_ignore_ascii_case("default"))
+                        });
+                        gump.or(default)
+                            .map(|i| (sh.image.clone(), sh.layout.clone(), i, sh.frames[i].size))
                     });
-                });
-            }
-        });
+                    let mut b = list.spawn((
+                        Button,
+                        Node {
+                            width: percent(100),
+                            height: px(icon + 4.0),
+                            align_items: AlignItems::Center,
+                            column_gap: px(6),
+                            padding: UiRect::all(px(2)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
+                        BuildButton {
+                            stem: stem.clone(),
+                            spawn,
+                        },
+                    ));
+                    b.with_children(|row| {
+                        match icon_frame {
+                            Some((image, layout, index, size)) => {
+                                let scale = (icon / size.x.max(1) as f32)
+                                    .min(icon / size.y.max(1) as f32)
+                                    .min(1.5);
+                                row.spawn((
+                                    ImageNode {
+                                        image,
+                                        texture_atlas: Some(TextureAtlas { layout, index }),
+                                        image_mode: NodeImageMode::Stretch,
+                                        ..default()
+                                    },
+                                    Node {
+                                        width: px(size.x as f32 * scale),
+                                        height: px(size.y as f32 * scale),
+                                        flex_shrink: 0.0,
+                                        ..default()
+                                    },
+                                ));
+                            }
+                            None => {
+                                row.spawn((
+                                    Node {
+                                        width: px(icon),
+                                        height: px(icon),
+                                        ..default()
+                                    },
+                                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.3)),
+                                ));
+                            }
+                        }
+                        row.spawn((Node {
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },))
+                            .with_children(|col| {
+                                col.spawn((
+                                    Text::new(name),
+                                    TextFont {
+                                        font_size: sb.font_size.into(),
+                                        ..default()
+                                    },
+                                    TextColor(Color::WHITE),
+                                ));
+                                col.spawn((
+                                    Text::new(if cost > 0 {
+                                        cost.to_string()
+                                    } else {
+                                        String::new()
+                                    }),
+                                    TextFont {
+                                        font_size: sb.font_size.into(),
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgb(1.0, 0.85, 0.3)),
+                                    BuildCost {
+                                        stem: stem.clone(),
+                                        cost,
+                                    },
+                                ));
+                            });
+                    });
+                }
+            });
         // The minimap.
         let map_w = width - 12.0;
-        panel.spawn((
-            Node { width: px(map_w), height: px(sb.minimap_height), flex_shrink: 0.0, ..default() },
-            BackgroundColor(colour(sb, "sky")),
-            ImageNode { image: Handle::default(), image_mode: NodeImageMode::Stretch, ..default() },
-            bevy::ui::RelativeCursorPosition::default(),
-            Interaction::None,
-            MinimapNode,
-        ))
-        .with_children(|m| {
-            m.spawn((
-                Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: px(10), height: px(10), border: UiRect::all(px(1)), ..default() },
-                BorderColor::all(colour(sb, "view")),
-                ViewBox,
-            ));
-        });
+        panel
+            .spawn((
+                Node {
+                    width: px(map_w),
+                    height: px(sb.minimap_height),
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                BackgroundColor(colour(sb, "sky")),
+                ImageNode {
+                    image: Handle::default(),
+                    image_mode: NodeImageMode::Stretch,
+                    ..default()
+                },
+                bevy::ui::RelativeCursorPosition::default(),
+                Interaction::None,
+                MinimapNode,
+            ))
+            .with_children(|m| {
+                m.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(0),
+                        top: px(0),
+                        width: px(10),
+                        height: px(10),
+                        border: UiRect::all(px(1)),
+                        ..default()
+                    },
+                    BorderColor::all(colour(sb, "view")),
+                    ViewBox,
+                ));
+            });
     });
 }
 
@@ -1829,7 +2734,9 @@ fn sidebar_update(
         _ => None,
     };
     let harden = data.cfg.ticks(data.cfg.bridges.harden_seconds);
-    let fresh: Vec<bool> = (0..w.queue.slots.len()).map(|i| data.cfg.bridges.harden_seconds > 0.0 && w.queue.fresh(i, w.tick, harden)).collect();
+    let fresh: Vec<bool> = (0..w.queue.slots.len())
+        .map(|i| data.cfg.bridges.harden_seconds > 0.0 && w.queue.fresh(i, w.tick, harden))
+        .collect();
     let mut names: Vec<String> = w.queue.slots.iter().map(|p| p.name.clone()).collect();
     names.push(format!("{in_hand:?} {fresh:?}"));
     if *last_queue != names {
@@ -1842,8 +2749,14 @@ fn sidebar_update(
             let cell = sb.piece_cell;
             // Rows overlap as on the map, where a tile is taller than its cell.
             let pitch = cell * data.grid().cell_h as f32 / data.grid().cell_w as f32;
-            let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
-            let tiles = data.install.type_def("bridge").and_then(|def| lib.get_or_load(&data.install, palette, "bridge", &mut images, &mut layouts).map(|sh| (def.clone(), sh.image.clone(), sh.layout.clone())));
+            let palette = data
+                .install
+                .palette(&data.palette)
+                .expect("palette checked at start-up");
+            let tiles = data.install.type_def("bridge").and_then(|def| {
+                lib.get_or_load(&data.install, palette, "bridge", &mut images, &mut layouts)
+                    .map(|sh| (def.clone(), sh.image.clone(), sh.layout.clone()))
+            });
             commands.entity(boxe).with_children(|b| {
                 for (i, piece) in w.queue.slots.iter().enumerate() {
                     let mut piece = piece.clone();
@@ -1855,37 +2768,98 @@ fn sidebar_update(
                         }
                     }
                     let (pw, ph) = piece.size();
-                    let key = data.cfg.controls.slot_keys.get(i).cloned().unwrap_or_default();
+                    let key = data
+                        .cfg
+                        .controls
+                        .slot_keys
+                        .get(i)
+                        .cloned()
+                        .unwrap_or_default();
                     b.spawn((
                         Button,
-                        Node { width: px((sb.width - 12.0) / 4.0 - 6.0), height: px(pitch * 3.0 + cell + 22.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, justify_content: JustifyContent::Center, padding: UiRect::all(px(2)), ..default() },
+                        Node {
+                            width: px((sb.width - 12.0) / 4.0 - 6.0),
+                            height: px(pitch * 3.0 + cell + 22.0),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            padding: UiRect::all(px(2)),
+                            ..default()
+                        },
                         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.25)),
                         PieceSlotButton(i),
                     ))
                     .with_children(|slot| {
-                        slot.spawn((Node { width: px(cell * pw as f32), height: px(pitch * (ph - 1) as f32 + cell), position_type: PositionType::Relative, ..default() },)).with_children(|grid| {
-                            for &(ox, oy) in &piece.cells {
-                                // The cell as the bridge tile it would be laid as.
-                                let mut mask = 0u8;
-                                for (bit, dx, dy) in [(islefall_data::bridge::NORTH, 0, -1), (islefall_data::bridge::EAST, 1, 0), (islefall_data::bridge::SOUTH, 0, 1), (islefall_data::bridge::WEST, -1, 0)] {
-                                    if piece.cells.contains(&(ox + dx, oy + dy)) {
-                                        mask |= bit;
+                        slot.spawn((Node {
+                            width: px(cell * pw as f32),
+                            height: px(pitch * (ph - 1) as f32 + cell),
+                            position_type: PositionType::Relative,
+                            ..default()
+                        },))
+                            .with_children(|grid| {
+                                for &(ox, oy) in &piece.cells {
+                                    // The cell as the bridge tile it would be laid as.
+                                    let mut mask = 0u8;
+                                    for (bit, dx, dy) in [
+                                        (islefall_data::bridge::NORTH, 0, -1),
+                                        (islefall_data::bridge::EAST, 1, 0),
+                                        (islefall_data::bridge::SOUTH, 0, 1),
+                                        (islefall_data::bridge::WEST, -1, 0),
+                                    ] {
+                                        if piece.cells.contains(&(ox + dx, oy + dy)) {
+                                            mask |= bit;
+                                        }
+                                    }
+                                    let node = Node {
+                                        position_type: PositionType::Absolute,
+                                        left: px(ox as f32 * cell),
+                                        top: px(oy as f32 * pitch),
+                                        width: px(cell),
+                                        height: px(cell),
+                                        ..default()
+                                    };
+                                    // New on offer, a piece is still cracked.
+                                    let condition = if fresh.get(i).copied().unwrap_or(false) {
+                                        islefall_data::bridge::Condition::Cracked
+                                    } else {
+                                        islefall_data::bridge::Condition::Normal
+                                    };
+                                    match tiles.as_ref().and_then(|(def, image, layout)| {
+                                        islefall_data::bridge::frames(def, mask, condition)
+                                            .first()
+                                            .map(|&f| (image.clone(), layout.clone(), f))
+                                    }) {
+                                        Some((image, layout, index)) => {
+                                            grid.spawn((
+                                                ImageNode {
+                                                    image,
+                                                    texture_atlas: Some(TextureAtlas {
+                                                        layout,
+                                                        index,
+                                                    }),
+                                                    image_mode: NodeImageMode::Stretch,
+                                                    ..default()
+                                                },
+                                                node,
+                                            ));
+                                        }
+                                        None => {
+                                            grid.spawn((
+                                                node,
+                                                BackgroundColor(colour(sb, "bridge")),
+                                            ));
+                                        }
                                     }
                                 }
-                                let node = Node { position_type: PositionType::Absolute, left: px(ox as f32 * cell), top: px(oy as f32 * pitch), width: px(cell), height: px(cell), ..default() };
-                                // New on offer, a piece is still cracked.
-                                let condition = if fresh.get(i).copied().unwrap_or(false) { islefall_data::bridge::Condition::Cracked } else { islefall_data::bridge::Condition::Normal };
-                                match tiles.as_ref().and_then(|(def, image, layout)| islefall_data::bridge::frames(def, mask, condition).first().map(|&f| (image.clone(), layout.clone(), f))) {
-                                    Some((image, layout, index)) => {
-                                        grid.spawn((ImageNode { image, texture_atlas: Some(TextureAtlas { layout, index }), image_mode: NodeImageMode::Stretch, ..default() }, node));
-                                    }
-                                    None => {
-                                        grid.spawn((node, BackgroundColor(colour(sb, "bridge"))));
-                                    }
-                                }
-                            }
-                        });
-                        slot.spawn((Text::new(key), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8))));
+                            });
+                        slot.spawn((
+                            Text::new(key),
+                            TextFont {
+                                font_size: sb.font_size.into(),
+                                ..default()
+                            },
+                            TextColor(Color::srgba(1.0, 1.0, 1.0, 0.8)),
+                        ));
                     });
                 }
             });
@@ -1913,8 +2887,18 @@ fn sidebar_update(
     // The price gives way to the seconds until the unit is on offer again.
     for (c, mut text, mut colour) in &mut costs {
         let (wanted, tint) = match w.refresh_left(player.id, &c.stem) {
-            Some(s) => (format!("{} s", s.ceil() as i64), Color::srgba(0.8, 0.8, 0.8, 0.8)),
-            None => (if c.cost > 0 { c.cost.to_string() } else { String::new() }, Color::srgb(1.0, 0.85, 0.3)),
+            Some(s) => (
+                format!("{} s", s.ceil() as i64),
+                Color::srgba(0.8, 0.8, 0.8, 0.8),
+            ),
+            None => (
+                if c.cost > 0 {
+                    c.cost.to_string()
+                } else {
+                    String::new()
+                },
+                Color::srgb(1.0, 0.85, 0.3),
+            ),
         };
         if text.0 != wanted {
             text.0 = wanted;
@@ -1924,7 +2908,11 @@ fn sidebar_update(
     // The piece in hand lights its slot up.
     for (slot, mut bg) in &mut slot_buttons {
         let chosen = matches!(&player.tool, Tool::Bridge(i, _) if *i == slot.0);
-        let wanted = if chosen { Color::srgba(1.0, 0.9, 0.4, 0.35) } else { Color::srgba(0.0, 0.0, 0.0, 0.25) };
+        let wanted = if chosen {
+            Color::srgba(1.0, 0.9, 0.4, 0.35)
+        } else {
+            Color::srgba(0.0, 0.0, 0.0, 0.25)
+        };
         if bg.0 != wanted {
             bg.0 = wanted;
         }
@@ -1944,7 +2932,16 @@ fn sidebar_clicks(
     for (i, slot) in &slots {
         if *i == Interaction::Pressed {
             player.tool = Tool::Bridge(slot.0, 0);
-            status.say(format!("tool: bridge piece {} from slot {}", sim.world().queue.slots.get(slot.0).map(|p| p.name.as_str()).unwrap_or("?"), slot.0 + 1));
+            status.say(format!(
+                "tool: bridge piece {} from slot {}",
+                sim.world()
+                    .queue
+                    .slots
+                    .get(slot.0)
+                    .map(|p| p.name.as_str())
+                    .unwrap_or("?"),
+                slot.0 + 1
+            ));
         }
     }
     for (i, b) in &builds {
@@ -1957,9 +2954,20 @@ fn sidebar_clicks(
         }
         let rules = data.rules(&b.stem);
         if rules.energy.is_some() && !sim.world().in_production(player.id, &b.stem) {
-            rec.issue(sim.world_mut(), &data.scripts, &mut status, Command::Produce { kind: b.stem.clone() });
+            rec.issue(
+                sim.world_mut(),
+                &data.scripts,
+                &mut status,
+                Command::Produce {
+                    kind: b.stem.clone(),
+                },
+            );
         }
-        player.tool = if b.spawn { Tool::Spawn(b.stem.clone()) } else { Tool::Drop(b.stem.clone()) };
+        player.tool = if b.spawn {
+            Tool::Spawn(b.stem.clone())
+        } else {
+            Tool::Drop(b.stem.clone())
+        };
         status.say(format!("tool: {}", b.stem));
     }
 }
@@ -1982,7 +2990,9 @@ fn minimap(
     let w = sim.world();
     let g = data.grid();
     let sb = &data.cfg.sidebar;
-    let Ok((mut node, cursor)) = map.single_mut() else { return };
+    let Ok((mut node, cursor)) = map.single_mut() else {
+        return;
+    };
     let size = Vec2::new(sb.width - 12.0, sb.minimap_height);
     *timer -= time.delta_secs();
     if *timer <= 0.0 || frame.size == Vec2::ZERO {
@@ -1990,14 +3000,23 @@ fn minimap(
         // Bounds of everything that is ground, with a margin.
         let mut min = Cell::new(i32::MAX, i32::MAX);
         let mut max = Cell::new(i32::MIN, i32::MIN);
-        for c in w.islands.iter().flat_map(|i| i.cells()).chain(w.platforms.cells()).chain(w.bridges.keys().copied()) {
+        for c in w
+            .islands
+            .iter()
+            .flat_map(|i| i.cells())
+            .chain(w.platforms.cells())
+            .chain(w.bridges.keys().copied())
+        {
             min = Cell::new(min.x.min(c.x), min.y.min(c.y));
             max = Cell::new(max.x.max(c.x), max.y.max(c.y));
         }
         if min.x > max.x {
             return;
         }
-        let (min, max) = (Cell::new(min.x - 2, min.y - 2), Cell::new(max.x + 3, max.y + 3));
+        let (min, max) = (
+            Cell::new(min.x - 2, min.y - 2),
+            Cell::new(max.x + 3, max.y + 3),
+        );
         let cells = Vec2::new((max.x - min.x) as f32, (max.y - min.y) as f32);
         // Cells are wider than tall; keep the map's shape in source pixels.
         let world_px = Vec2::new(cells.x * g.cell_w as f32, cells.y * g.cell_h as f32);
@@ -2006,7 +3025,12 @@ fn minimap(
         let mut rgba = vec![0u8; (mw * mh * 4) as usize];
         let sky = sb.colours.get("sky").copied().unwrap_or([0.0, 0.0, 0.0]);
         for px_ in rgba.chunks_exact_mut(4) {
-            px_.copy_from_slice(&[(sky[0] * 255.0) as u8, (sky[1] * 255.0) as u8, (sky[2] * 255.0) as u8, 255]);
+            px_.copy_from_slice(&[
+                (sky[0] * 255.0) as u8,
+                (sky[1] * 255.0) as u8,
+                (sky[2] * 255.0) as u8,
+                255,
+            ]);
         }
         let mut fill = |c: Cell, col: [f32; 3]| {
             let x0 = ((c.x - min.x) as f32 * g.cell_w as f32 * scale) as u32;
@@ -2016,7 +3040,12 @@ fn minimap(
             for y in y0..y1.min(mh) {
                 for x in x0..x1.min(mw) {
                     let o = ((y * mw + x) * 4) as usize;
-                    rgba[o..o + 4].copy_from_slice(&[(col[0] * 255.0) as u8, (col[1] * 255.0) as u8, (col[2] * 255.0) as u8, 255]);
+                    rgba[o..o + 4].copy_from_slice(&[
+                        (col[0] * 255.0) as u8,
+                        (col[1] * 255.0) as u8,
+                        (col[2] * 255.0) as u8,
+                        255,
+                    ]);
                 }
             }
         };
@@ -2038,14 +3067,22 @@ fn minimap(
             if s.max_hp == 0 {
                 continue;
             }
-            let c = if s.owner == 0 { col("mine") } else { col("enemy") };
+            let c = if s.owner == 0 {
+                col("mine")
+            } else {
+                col("enemy")
+            };
             fill(s.centre(), c);
         }
         for u in w.units.iter().filter(|u| u.alive) {
             fill(u.cell(), col("unit"));
         }
         let image = images.add(Image::new(
-            bevy::render::render_resource::Extent3d { width: mw, height: mh, depth_or_array_layers: 1 },
+            bevy::render::render_resource::Extent3d {
+                width: mw,
+                height: mh,
+                depth_or_array_layers: 1,
+            },
             bevy::render::render_resource::TextureDimension::D2,
             rgba,
             bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -2053,9 +3090,18 @@ fn minimap(
         ));
         let old = std::mem::replace(&mut node.image, image);
         images.remove(&old);
-        *frame = MinimapFrame { origin_px: Vec2::new(min.x as f32 * g.cell_w as f32, min.y as f32 * g.cell_h as f32), scale, size };
+        *frame = MinimapFrame {
+            origin_px: Vec2::new(
+                min.x as f32 * g.cell_w as f32,
+                min.y as f32 * g.cell_h as f32,
+            ),
+            scale,
+            size,
+        };
     }
-    let Ok((camera, mut cam_tf, proj)) = cameras.single_mut() else { return };
+    let Ok((camera, mut cam_tf, proj)) = cameras.single_mut() else {
+        return;
+    };
     let scale = match proj {
         Projection::Orthographic(o) => o.scale,
         _ => 1.0,
@@ -2088,7 +3134,11 @@ fn minimap(
 
 /// Whether the cursor is over the panel rather than the world.
 fn over_sidebar(windows: &Query<&Window, With<PrimaryWindow>>, data: &GameData) -> bool {
-    windows.single().ok().and_then(|w| w.cursor_position()).is_some_and(|c| c.x < data.cfg.sidebar.width)
+    windows
+        .single()
+        .ok()
+        .and_then(|w| w.cursor_position())
+        .is_some_and(|c| c.x < data.cfg.sidebar.width)
 }
 
 /// A little four-pointed star, for the drifting marks of an Energy reach.
@@ -2099,13 +3149,23 @@ fn make_star(images: &mut Assets<Image>) -> Handle<Image> {
         for x in 0..size {
             let on_arm = x == size / 2 || y == size / 2;
             let centre = x == size / 2 && y == size / 2;
-            let alpha = if centre { 255 } else if on_arm { 170 } else { 0 };
+            let alpha = if centre {
+                255
+            } else if on_arm {
+                170
+            } else {
+                0
+            };
             let o = ((y * size + x) * 4) as usize;
             data[o..o + 4].copy_from_slice(&[255, 250, 200, alpha]);
         }
     }
     images.add(Image::new(
-        bevy::render::render_resource::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+        bevy::render::render_resource::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
         bevy::render::render_resource::TextureDimension::D2,
         data,
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -2113,12 +3173,13 @@ fn make_star(images: &mut Assets<Image>) -> Handle<Image> {
     ))
 }
 
-
 fn auto_screenshot(mut commands: Commands, time: Res<Time>, auto: Option<ResMut<AutoScreenshot>>) {
     let Some(mut auto) = auto else { return };
     if auto.delay.tick(time.delta()).just_finished() {
         info!("saving screenshot to {}", auto.path);
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(auto.path.clone()));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(auto.path.clone()));
     }
 }
 
@@ -2134,7 +3195,11 @@ fn setup(
 ) {
     lib.sheets = Some(data.data_dir.join(&data.cfg.sprites.dir));
     let white = images.add(Image::new(
-        bevy::render::render_resource::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        bevy::render::render_resource::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
         bevy::render::render_resource::TextureDimension::D2,
         vec![255, 255, 255, 255],
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -2143,61 +3208,134 @@ fn setup(
     commands.insert_resource(Solid(white));
     match *mode {
         Mode::Island => {
-            setup_map(&mut commands, &data, &mut sim, &mut lib, &mut images, &mut layouts);
+            setup_map(
+                &mut commands,
+                &data,
+                &mut sim,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+            );
             spawn_sky(&mut commands, &data, &mut images);
             spawn_sidebar(&mut commands, &data, &mut lib, &mut images, &mut layouts);
             commands.spawn((
                 Text::new(""),
-                TextFont { font_size: data.cfg.hud.font_size.into(), ..default() },
+                TextFont {
+                    font_size: data.cfg.hud.font_size.into(),
+                    ..default()
+                },
                 TextColor(Color::WHITE),
                 BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
-                Node { position_type: PositionType::Absolute, top: px(8), left: px(data.cfg.sidebar.width + 8.0), padding: UiRect::all(px(6)), ..default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: px(8),
+                    left: px(data.cfg.sidebar.width + 8.0),
+                    padding: UiRect::all(px(6)),
+                    ..default()
+                },
                 Hud,
             ));
         }
         Mode::Viewer => {
-            commands.spawn((Camera2d, zoomed_projection(data.cfg.controls.zoom), WorldCamera, IsDefaultUiCamera));
-            spawn_viewer_shape(&mut commands, &data, &viewer, &mut lib, &mut images, &mut layouts);
+            commands.spawn((
+                Camera2d,
+                zoomed_projection(data.cfg.controls.zoom),
+                WorldCamera,
+                IsDefaultUiCamera,
+            ));
+            spawn_viewer_shape(
+                &mut commands,
+                &data,
+                &viewer,
+                &mut lib,
+                &mut images,
+                &mut layouts,
+            );
         }
     }
 }
 
 fn zoomed_projection(zoom: f32) -> Projection {
-    Projection::Orthographic(OrthographicProjection { scale: 1.0 / zoom.max(0.1), ..OrthographicProjection::default_2d() })
+    Projection::Orthographic(OrthographicProjection {
+        scale: 1.0 / zoom.max(0.1),
+        ..OrthographicProjection::default_2d()
+    })
 }
 
 /// The map named by `ISLEFALL_MAP`: a file in `maps/`, a made-up one, or
 /// a campaign scenario from the archive.
-fn load_map(data: &Path, cfg: &Config, scripts: &Scripts, install: &Installation, name: &str, mission: Option<&islefall_data::mission::Mission>) -> Result<MapDef, String> {
+fn load_map(
+    data: &Path,
+    cfg: &Config,
+    scripts: &Scripts,
+    install: &Installation,
+    name: &str,
+    mission: Option<&islefall_data::mission::Mission>,
+) -> Result<MapDef, String> {
     let path = data.join("maps").join(format!("{name}.toml"));
     if path.exists() {
         return MapDef::load(&path).map_err(|e| format!("{}: {e}", path.display()));
     }
     let foot = |kind: &str| -> (i32, i32) {
-        install.type_def(kind).and_then(|d| TypeRules::from_type(d, cfg, scripts).ok()).map(|r| (r.foot_x, r.foot_y)).unwrap_or((1, 1))
+        install
+            .type_def(kind)
+            .and_then(|d| TypeRules::from_type(d, cfg, scripts).ok())
+            .map(|r| (r.foot_x, r.foot_y))
+            .unwrap_or((1, 1))
     };
     if let Some(rest) = name.strip_prefix("random") {
-        let seed = rest.strip_prefix(':').and_then(|s| s.parse().ok()).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(1));
-        let players = std::env::var("ISLEFALL_PLAYERS").ok().and_then(|p| p.parse().ok()).unwrap_or(cfg.generate.players);
-        info!("making a map up: seed {seed}, {players} players (ISLEFALL_MAP=random:{seed} brings it back)");
+        let seed = rest
+            .strip_prefix(':')
+            .and_then(|s| s.parse().ok())
+            .unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(1)
+            });
+        let players = std::env::var("ISLEFALL_PLAYERS")
+            .ok()
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(cfg.generate.players);
+        info!(
+            "making a map up: seed {seed}, {players} players (ISLEFALL_MAP=random:{seed} brings it back)"
+        );
         return Ok(islefall_sim::generate::skirmish(cfg, seed, players, &foot));
     }
     let stem = name.to_ascii_lowercase();
     let Some(index) = install.archive.find(&format!("{stem}.fort")) else {
-        return Err(format!("{}: no such map, and no {stem}.fort in the archive", path.display()));
+        return Err(format!(
+            "{}: no such map, and no {stem}.fort in the archive",
+            path.display()
+        ));
     };
-    let fortfile = islefall_data::fort::Fort::parse(&install.archive.read(index)).map_err(|e| format!("{stem}.fort: {e}"))?;
+    let fortfile = islefall_data::fort::Fort::parse(&install.archive.read(index))
+        .map_err(|e| format!("{stem}.fort: {e}"))?;
     // A campaign mission brings its own text; a bare scenario finds the one that loads it.
-    let mission = mission.cloned().or_else(|| islefall_data::mission::Mission::for_fort(&install.archive, &stem));
-    let (map, report) = islefall_sim::campaign::fort_to_map(&fortfile, mission.as_ref(), cfg, &stem, &foot);
+    let mission = mission
+        .cloned()
+        .or_else(|| islefall_data::mission::Mission::for_fort(&install.archive, &stem));
+    let (map, report) =
+        islefall_sim::campaign::fort_to_map(&fortfile, mission.as_ref(), cfg, &stem, &foot);
     for note in &report.notes {
         info!("{stem}.fort: {note}");
     }
     if !report.unknown_codes.is_empty() {
-        warn!("{stem}.fort: skipped things with codes the rules do not name: {}", report.unknown_codes.iter().map(|(c, n)| format!("{c:02x} x{n}")).collect::<Vec<_>>().join(", "));
+        warn!(
+            "{stem}.fort: skipped things with codes the rules do not name: {}",
+            report
+                .unknown_codes
+                .iter()
+                .map(|(c, n)| format!("{c:02x} x{n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
     if fortfile.skipped_chunks > 0 {
-        warn!("{stem}.fort: {} record chunks could not be read", fortfile.skipped_chunks);
+        warn!(
+            "{stem}.fort: {} record chunks could not be read",
+            fortfile.skipped_chunks
+        );
     }
     Ok(map)
 }
@@ -2213,7 +3351,9 @@ fn setup_map(
     layouts: &mut Assets<TextureAtlasLayout>,
 ) {
     let install = &data.install;
-    let palette = install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     let mut w = World::new(data.cfg.clone());
     for (stem, def) in &data.install.types {
         if TypeRules::from_type(def, &data.cfg, &data.scripts).is_ok() {
@@ -2225,7 +3365,11 @@ fn setup_map(
     w.rims_enforced = false;
 
     for isl in &data.map.islands {
-        let mut island = if isl.cells.is_empty() { IslandMap::rect(map::cell(isl.origin), isl.size[0], isl.size[1]) } else { IslandMap::new() };
+        let mut island = if isl.cells.is_empty() {
+            IslandMap::rect(map::cell(isl.origin), isl.size[0], isl.size[1])
+        } else {
+            IslandMap::new()
+        };
         for c in &isl.cells {
             island.insert(map::cell(*c));
         }
@@ -2233,7 +3377,19 @@ fn setup_map(
             island.remove(map::cell(*c));
         }
         let theme = Theme::parse(&isl.theme).unwrap_or(Theme::Sun);
-        world::spawn_island(commands, install, lib, palette, images, layouts, &island, theme, false, isl.owner.is_some(), &data.cfg);
+        world::spawn_island(
+            commands,
+            install,
+            lib,
+            palette,
+            images,
+            layouts,
+            &island,
+            theme,
+            false,
+            isl.owner.is_some(),
+            &data.cfg,
+        );
         match isl.owner {
             Some(owner) => w.push_island(island, owner),
             None => w.push_neutral_island(island),
@@ -2253,7 +3409,12 @@ fn setup_map(
             }
         }
         if !left.is_empty() {
-            warn!("map: {} bridge cells of owner {} touch no island or bridge and were left out (first at {:?})", left.len(), b.owner, left[0]);
+            warn!(
+                "map: {} bridge cells of owner {} touch no island or bridge and were left out (first at {:?})",
+                left.len(),
+                b.owner,
+                left[0]
+            );
         }
     }
     for st in &data.map.structures {
@@ -2262,7 +3423,9 @@ fn setup_map(
         let rules = data.rules(&st.kind);
         let wanted = map::cell(st.at);
         let reach = rules.foot_x.max(rules.foot_y).max(4);
-        let mut spots: Vec<Cell> = (-reach..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| wanted.offset(dx, dy))).collect();
+        let mut spots: Vec<Cell> = (-reach..=reach)
+            .flat_map(|dy| (-reach..=reach).map(move |dx| wanted.offset(dx, dy)))
+            .collect();
         spots.sort_by_key(|c| (c.x - wanted.x).abs() + (c.y - wanted.y).abs());
         let mut placed = Err(String::new());
         for at in spots {
@@ -2274,7 +3437,11 @@ fn setup_map(
                     placed = Ok(i);
                     break;
                 }
-                Err(e) if placed.is_err() && placed.as_ref().err().is_some_and(String::is_empty) => placed = Err(e.to_string()),
+                Err(e)
+                    if placed.is_err() && placed.as_ref().err().is_some_and(String::is_empty) =>
+                {
+                    placed = Err(e.to_string())
+                }
                 Err(_) => {}
             }
         }
@@ -2301,9 +3468,14 @@ fn setup_map(
     for u in &data.map.units {
         let rules = data.rules(&u.kind);
         let wanted = map::cell(u.at);
-        let mut spots: Vec<Cell> = (-4..=4).flat_map(|dy| (-4..=4).map(move |dx| wanted.offset(dx, dy))).collect();
+        let mut spots: Vec<Cell> = (-4..=4)
+            .flat_map(|dy| (-4..=4).map(move |dx| wanted.offset(dx, dy)))
+            .collect();
         spots.sort_by_key(|c| (c.x - wanted.x).abs() + (c.y - wanted.y).abs());
-        match spots.iter().find_map(|&at| w.spawn_unit_for(u.owner, &u.kind, &rules, at).map(|i| (i, at))) {
+        match spots.iter().find_map(|&at| {
+            w.spawn_unit_for(u.owner, &u.kind, &rules, at)
+                .map(|i| (i, at))
+        }) {
             Some((i, at)) => {
                 if at != wanted {
                     info!("map: unit {} moved from {:?} to {:?}", u.kind, wanted, at);
@@ -2313,9 +3485,16 @@ fn setup_map(
                 }
                 if let Some(at) = u.harvest {
                     let cell = map::cell(at);
-                    match w.structures.iter().position(|s| s.stock > 0 && s.covers(cell)) {
+                    match w
+                        .structures
+                        .iter()
+                        .position(|s| s.stock > 0 && s.covers(cell))
+                    {
                         Some(g) if w.order_harvest(i, g) => {}
-                        Some(_) => warn!("map: unit {} at {:?} cannot reach the geyser at {:?}", u.kind, u.at, at),
+                        Some(_) => warn!(
+                            "map: unit {} at {:?} cannot reach the geyser at {:?}",
+                            u.kind, u.at, at
+                        ),
                         None => warn!("map: no geyser to harvest at {:?}", at),
                     }
                 }
@@ -2342,8 +3521,18 @@ fn setup_map(
     w.deny_salvage = data.map.deny_salvage;
     w.deny_ascend = data.map.deny_ascend;
     w.any_capture = data.map.any_capture;
-    w.tech_allowed = data.map.tech_allowed.iter().map(|t| t.to_ascii_lowercase()).collect();
-    let altar_of = |w: &World, owner: u8| w.structures.iter().find(|s| s.is_altar && s.owner == owner).map(|s| s.centre());
+    w.tech_allowed = data
+        .map
+        .tech_allowed
+        .iter()
+        .map(|t| t.to_ascii_lowercase())
+        .collect();
+    let altar_of = |w: &World, owner: u8| {
+        w.structures
+            .iter()
+            .find(|s| s.is_altar && s.owner == owner)
+            .map(|s| s.centre())
+    };
     let altar = altar_of(&w, 0).unwrap_or(data.map.camera_cell());
     for op in &data.map.opponents {
         // Where it heads: the enemy the mission names, else the nearest
@@ -2353,9 +3542,17 @@ fn setup_map(
             .structures
             .iter()
             .filter(|s| s.is_altar && w.hostile(s.owner, op.owner))
-            .min_by_key(|s| own.map(|o| (s.centre().x - o.x).abs() + (s.centre().y - o.y).abs()).unwrap_or(0))
+            .min_by_key(|s| {
+                own.map(|o| (s.centre().x - o.x).abs() + (s.centre().y - o.y).abs())
+                    .unwrap_or(0)
+            })
             .map(|s| s.centre());
-        let target = op.target.map(map::cell).or_else(|| op.enemy.and_then(|e| altar_of(&w, e))).or(nearest).unwrap_or(altar);
+        let target = op
+            .target
+            .map(map::cell)
+            .or_else(|| op.enemy.and_then(|e| altar_of(&w, e)))
+            .or(nearest)
+            .unwrap_or(altar);
         let mut ai = Ai::new(op.owner, target, &data.cfg);
         if let Some(secs) = op.move_seconds {
             ai.every = data.cfg.ticks(secs).max(1);
@@ -2398,13 +3595,25 @@ fn setup_map(
     let _ = &mut centre;
     let mut cam = data.map.camera_cell();
     if let Ok(spec) = std::env::var("ISLEFALL_CAMERA") {
-        if let Some((x, y)) = spec.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?))) {
+        if let Some((x, y)) = spec
+            .split_once(',')
+            .and_then(|(x, y)| Some((x.trim().parse::<i32>().ok()?, y.trim().parse::<i32>().ok()?)))
+        {
             cam = Cell::new(x, y);
         }
     }
     let centre = world::cell_to_world(cam, data.grid());
-    let zoom = std::env::var("ISLEFALL_ZOOM").ok().and_then(|z| z.trim().parse::<f32>().ok()).unwrap_or(data.cfg.controls.zoom);
-    commands.spawn((Camera2d, zoomed_projection(zoom), Transform::from_translation(centre.extend(0.0)), WorldCamera, IsDefaultUiCamera));
+    let zoom = std::env::var("ISLEFALL_ZOOM")
+        .ok()
+        .and_then(|z| z.trim().parse::<f32>().ok())
+        .unwrap_or(data.cfg.controls.zoom);
+    commands.spawn((
+        Camera2d,
+        zoomed_projection(zoom),
+        Transform::from_translation(centre.extend(0.0)),
+        WorldCamera,
+        IsDefaultUiCamera,
+    ));
     info!(
         "map {}: {} islands, {} structures, {} bridge cells, {} Storm Power, {} opponents",
         data.map.name,
@@ -2427,7 +3636,10 @@ fn unit_to_world(unit: &Unit, g: &Grid) -> Vec2 {
 
 /// Cell under a world position.
 fn world_to_cell(p: Vec2, g: &Grid) -> Cell {
-    Cell::new((p.x / g.cell_w as f32).floor() as i32, (-p.y / g.cell_h as f32).floor() as i32)
+    Cell::new(
+        (p.x / g.cell_w as f32).floor() as i32,
+        (-p.y / g.cell_h as f32).floor() as i32,
+    )
 }
 
 /// Spawn image and shadow layers of one animation, looping. Returns the entities.
@@ -2445,19 +3657,44 @@ fn spawn_animated(
         return out;
     }
     let first = sequence[0];
-    let mut layers = vec![(shape.image.clone(), shape.layout.clone(), shape.frames.clone(), z, Color::WHITE)];
+    let mut layers = vec![(
+        shape.image.clone(),
+        shape.layout.clone(),
+        shape.frames.clone(),
+        z,
+        Color::WHITE,
+    )];
     if let Some((img, lay, frames)) = &shape.shadow {
         // Shadow records only carry a silhouette; draw it as translucent black.
-        layers.push((img.clone(), lay.clone(), frames.clone(), Z_SHADOW.min(z - 1.0), Color::srgba(0.0, 0.0, 0.0, 0.5)));
+        layers.push((
+            img.clone(),
+            lay.clone(),
+            frames.clone(),
+            Z_SHADOW.min(z - 1.0),
+            Color::srgba(0.0, 0.0, 0.0, 0.5),
+        ));
     }
     for (image, layout, frames, z, color) in layers {
-        let mut sprite = Sprite::from_atlas_image(image, TextureAtlas { layout, index: first });
+        let mut sprite = Sprite::from_atlas_image(
+            image,
+            TextureAtlas {
+                layout,
+                index: first,
+            },
+        );
         sprite.color = color;
         let mut e = commands.spawn((
             sprite,
             frames[first].anchor(),
             Transform::from_translation(pos.extend(z)),
-            ShapeSprite { sequence: sequence.clone(), frames, step: 0, playing: true, once: false, rest: None },
+            ShapeSprite {
+                sequence: sequence.clone(),
+                frames,
+                step: 0,
+                playing: true,
+                once: false,
+                rest: None,
+            },
         ));
         if viewer {
             e.insert(ViewerEntity);
@@ -2469,12 +3706,22 @@ fn spawn_animated(
 
 /// Frame indices of one animation label, in file order.
 fn animation_sequence(labels: &[String], animation: &str) -> Vec<usize> {
-    let seq: Vec<usize> = labels.iter().enumerate().filter(|(_, l)| l.eq_ignore_ascii_case(animation)).map(|(i, _)| i).collect();
+    let seq: Vec<usize> = labels
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.eq_ignore_ascii_case(animation))
+        .map(|(i, _)| i)
+        .collect();
     if !seq.is_empty() || animation.eq_ignore_ascii_case("A") {
         return seq;
     }
     // Types without per-facing animations (flyers spin, balloons drift) use their first one.
-    labels.iter().enumerate().filter(|(_, l)| l.eq_ignore_ascii_case("A")).map(|(i, _)| i).collect()
+    labels
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.eq_ignore_ascii_case("A"))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 fn spawn_viewer_shape(
@@ -2487,33 +3734,75 @@ fn spawn_viewer_shape(
 ) {
     let stem = SHAPE_ORDER[viewer.type_index];
     let install = &data.install;
-    let palette = install.palette(&data.palette).expect("palette checked at start-up");
-    let description = install.type_def(stem).and_then(|d| d.get_str("description")).unwrap_or("-").to_string();
+    let palette = install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
+    let description = install
+        .type_def(stem)
+        .and_then(|d| d.get_str("description"))
+        .unwrap_or("-")
+        .to_string();
     let Some(shape) = lib.get_or_load(install, palette, stem, images, layouts) else {
         warn!("{stem}: no atlas");
         return;
     };
     let animations = shape.animations();
-    let Some(&animation) = animations.get(viewer.animation) else { return };
-    info!("{stem} ({description}): {} frames, {} animations, showing {animation}", shape.frames.len(), animations.len());
+    let Some(&animation) = animations.get(viewer.animation) else {
+        return;
+    };
+    info!(
+        "{stem} ({description}): {} frames, {} animations, showing {animation}",
+        shape.frames.len(),
+        animations.len()
+    );
     spawn_animated(commands, shape, animation, Vec2::ZERO, Z_UNIT, true);
 }
 
-fn sim_step(mut sim: ResMut<Sim>, viewer: Res<Viewer>, data: Res<GameData>, mut rec: ResMut<Recording>, mut player: ResMut<Player>, mut status: ResMut<Status>, mut lobby: ResMut<Lobby>) {
+fn sim_step(
+    mut sim: ResMut<Sim>,
+    viewer: Res<Viewer>,
+    data: Res<GameData>,
+    mut rec: ResMut<Recording>,
+    mut player: ResMut<Player>,
+    mut status: ResMut<Status>,
+    mut lobby: ResMut<Lobby>,
+) {
     if viewer.paused {
         return;
     }
-    let Sim { world: Some(world), ais, .. } = &mut *sim else { return };
+    let Sim {
+        world: Some(world),
+        ais,
+        ..
+    } = &mut *sim
+    else {
+        return;
+    };
     if rec.net.is_some() {
-        online_step(world, ais, &data, &mut rec, &mut player, &mut status, &mut lobby);
+        online_step(
+            world,
+            ais,
+            &data,
+            &mut rec,
+            &mut player,
+            &mut status,
+            &mut lobby,
+        );
         return;
     }
     if let Some(replay) = rec.replay.as_ref() {
         for line in replay.play_tick_saying(world, &data.scripts) {
-            warn!("tick {}: the game has drifted from the recording: {line}", world.tick);
+            warn!(
+                "tick {}: the game has drifted from the recording: {line}",
+                world.tick
+            );
         }
     }
-    let every = if data.cfg.controls.hash_every_seconds > 0.0 { data.cfg.ticks(data.cfg.controls.hash_every_seconds) as u64 } else { 0 };
+    let every = if data.cfg.controls.hash_every_seconds > 0.0 {
+        data.cfg.ticks(data.cfg.controls.hash_every_seconds) as u64
+    } else {
+        0
+    };
     if every > 0 && world.tick % every == 0 {
         info!("tick {} hash {:016x}", world.tick, world.hash());
     }
@@ -2522,15 +3811,34 @@ fn sim_step(mut sim: ResMut<Sim>, viewer: Res<Viewer>, data: Res<GameData>, mut 
         rec.ai_state = islefall_sim::ai::encode_ais(ais);
     }
     for ai in ais.iter_mut() {
-        let kit = islefall_sim::ai::AiKit { shooter: (ai.shooter.clone(), data.rules(&ai.shooter)), generator: (ai.generator.clone(), data.rules(&ai.generator)) };
+        let kit = islefall_sim::ai::AiKit {
+            shooter: (ai.shooter.clone(), data.rules(&ai.shooter)),
+            generator: (ai.generator.clone(), data.rules(&ai.generator)),
+        };
         match ai.tick(world, &kit, &data.scripts) {
-            Some(AiMove::Piece { name, at }) => info!("opponent {} lays a {name} piece at {at:?}", ai.owner),
-            Some(AiMove::Shooter { kind, at }) => info!("opponent {} drops a {kind} at {at:?}", ai.owner),
-            Some(AiMove::Generator { kind, at }) => info!("opponent {} drops a {kind} for Energy at {at:?}", ai.owner),
-            Some(AiMove::Capture { unit, priest }) => info!("opponent {} sends unit {unit} for priest {priest}", ai.owner),
-            Some(AiMove::Sacrifice { unit, altar }) => info!("opponent {} sends unit {unit} carrying a priest to altar {altar}", ai.owner),
-            Some(AiMove::Refused { kind, why }) => info!("opponent {} could not drop a {kind}: {why}", ai.owner),
-            Some(AiMove::Knowledge { choice }) => info!("opponent {} spends a sacrifice on {choice}", ai.owner),
+            Some(AiMove::Piece { name, at }) => {
+                info!("opponent {} lays a {name} piece at {at:?}", ai.owner)
+            }
+            Some(AiMove::Shooter { kind, at }) => {
+                info!("opponent {} drops a {kind} at {at:?}", ai.owner)
+            }
+            Some(AiMove::Generator { kind, at }) => {
+                info!("opponent {} drops a {kind} for Energy at {at:?}", ai.owner)
+            }
+            Some(AiMove::Capture { unit, priest }) => info!(
+                "opponent {} sends unit {unit} for priest {priest}",
+                ai.owner
+            ),
+            Some(AiMove::Sacrifice { unit, altar }) => info!(
+                "opponent {} sends unit {unit} carrying a priest to altar {altar}",
+                ai.owner
+            ),
+            Some(AiMove::Refused { kind, why }) => {
+                info!("opponent {} could not drop a {kind}: {why}", ai.owner)
+            }
+            Some(AiMove::Knowledge { choice }) => {
+                info!("opponent {} spends a sacrifice on {choice}", ai.owner)
+            }
             _ => {}
         }
     }
@@ -2555,7 +3863,9 @@ fn play_sounds(
         return;
     }
     let events = happenings.0.clone();
-    let Some(view) = View::of(&cameras) else { return };
+    let Some(view) = View::of(&cameras) else {
+        return;
+    };
     let snd = &data.cfg.sounds;
     let mut started = 0;
     for e in events {
@@ -2563,9 +3873,20 @@ fn play_sounds(
             break;
         }
         let cue = snd.events.cue(e.what);
-        let named = |stem: &str| cue.property.as_deref().and_then(|p| data.install.type_def(stem).and_then(|d| d.get_str(p))).map(str::to_string);
-        let from_type = named(&e.kind).or_else(|| snd.projectiles.get(&e.kind).and_then(|p| named(p)));
-        let Some(mut name) = from_type.or_else(|| cue.file.clone()).filter(|n| !n.is_empty()) else { continue };
+        let named = |stem: &str| {
+            cue.property
+                .as_deref()
+                .and_then(|p| data.install.type_def(stem).and_then(|d| d.get_str(p)))
+                .map(str::to_string)
+        };
+        let from_type =
+            named(&e.kind).or_else(|| snd.projectiles.get(&e.kind).and_then(|p| named(p)));
+        let Some(mut name) = from_type
+            .or_else(|| cue.file.clone())
+            .filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
         if cue.variants {
             // One of the numbered siblings in turn, so a voice does not say the same line twice running.
             let names = bank.variants(&name);
@@ -2576,15 +3897,25 @@ fn play_sounds(
         if cue.gap_seconds > 0.0 {
             let now = time.elapsed_secs();
             let key = name.to_lowercase();
-            if said.get(&key).is_some_and(|&last| now - last < cue.gap_seconds) {
+            if said
+                .get(&key)
+                .is_some_and(|&last| now - last < cue.gap_seconds)
+            {
                 continue;
             }
             said.insert(key, now);
         }
-        let Some((handle, base_db)) = bank.get_or_load(&name, &mut sources) else { continue };
+        let Some((handle, base_db)) = bank.get_or_load(&name, &mut sources) else {
+            continue;
+        };
         // Out of view, out of earshot.
-        let Some(gain) = gain_at(&view, cell_to_world(e.at, data.grid()), base_db, &data) else { continue };
-        commands.spawn((AudioPlayer::new(handle), PlaybackSettings::DESPAWN.with_volume(gain)));
+        let Some(gain) = gain_at(&view, cell_to_world(e.at, data.grid()), base_db, &data) else {
+            continue;
+        };
+        commands.spawn((
+            AudioPlayer::new(handle),
+            PlaybackSettings::DESPAWN.with_volume(gain),
+        ));
         started += 1;
     }
 }
@@ -2600,18 +3931,36 @@ fn sync_loops(
     cameras: Query<(&Camera, &GlobalTransform, &Projection), With<WorldCamera>>,
     mut existing: Query<(Entity, &ObjectLoop, Option<&mut AudioSink>)>,
 ) {
-    let Some(world) = sim.world.as_ref() else { return };
-    let Some(view) = View::of(&cameras) else { return };
+    let Some(world) = sim.world.as_ref() else {
+        return;
+    };
+    let Some(view) = View::of(&cameras) else {
+        return;
+    };
     let a = &data.cfg.sounds.attenuation;
     let g = data.grid();
-    let names = |kind: &str| data.install.type_def(kind).and_then(|d| d.get_str(&a.loop_property)).map(str::to_string);
+    let names = |kind: &str| {
+        data.install
+            .type_def(kind)
+            .and_then(|d| d.get_str(&a.loop_property))
+            .map(str::to_string)
+    };
     // (key, name, position, distance from the centre)
     let mut wanted: Vec<(LoopKey, String, Vec2, f32)> = Vec::new();
     for s in &world.structures {
-        let name = if s.complete() { names(&s.kind) } else { a.building_loop.clone() };
+        let name = if s.complete() {
+            names(&s.kind)
+        } else {
+            a.building_loop.clone()
+        };
         if let Some(name) = name {
             let pos = cell_to_world(s.centre(), g);
-            wanted.push((LoopKey::Structure(s.kind.clone(), s.cell), name, pos, view.edge(pos)));
+            wanted.push((
+                LoopKey::Structure(s.kind.clone(), s.cell),
+                name,
+                pos,
+                view.edge(pos),
+            ));
         }
     }
     for (i, u) in world.units.iter().enumerate() {
@@ -2626,12 +3975,20 @@ fn sync_loops(
     wanted.retain(|w| w.3 <= 1.0);
     wanted.sort_by(|x, y| x.3.total_cmp(&y.3));
     wanted.truncate(a.max_loops);
-    let mut keep: HashMap<LoopKey, (String, Vec2)> = wanted.into_iter().map(|(k, n, p, _)| (k, (n, p))).collect();
+    let mut keep: HashMap<LoopKey, (String, Vec2)> =
+        wanted.into_iter().map(|(k, n, p, _)| (k, (n, p))).collect();
     for (entity, l, sink) in existing.iter_mut() {
-        match keep.get(&l.0).filter(|(n, _)| n.eq_ignore_ascii_case(&l.1)).cloned() {
+        match keep
+            .get(&l.0)
+            .filter(|(n, _)| n.eq_ignore_ascii_case(&l.1))
+            .cloned()
+        {
             Some((name, pos)) => {
                 keep.remove(&l.0);
-                let base_db = bank.get_or_load(&name, &mut sources).map(|(_, db)| db).unwrap_or(0.0);
+                let base_db = bank
+                    .get_or_load(&name, &mut sources)
+                    .map(|(_, db)| db)
+                    .unwrap_or(0.0);
                 if let (Some(gain), Some(mut sink)) = (gain_at(&view, pos, base_db, &data), sink) {
                     sink.set_volume(gain);
                 }
@@ -2640,9 +3997,17 @@ fn sync_loops(
         }
     }
     for (key, (name, pos)) in keep {
-        let Some((handle, base_db)) = bank.get_or_load(&name, &mut sources) else { continue };
-        let Some(gain) = gain_at(&view, pos, base_db, &data) else { continue };
-        commands.spawn((AudioPlayer::new(handle), PlaybackSettings::LOOP.with_volume(gain), ObjectLoop(key, name)));
+        let Some((handle, base_db)) = bank.get_or_load(&name, &mut sources) else {
+            continue;
+        };
+        let Some(gain) = gain_at(&view, pos, base_db, &data) else {
+            continue;
+        };
+        commands.spawn((
+            AudioPlayer::new(handle),
+            PlaybackSettings::LOOP.with_volume(gain),
+            ObjectLoop(key, name),
+        ));
     }
 }
 
@@ -2659,15 +4024,21 @@ fn footsteps(
     layers: Query<(&UnitLayer, &ShapeSprite)>,
     mut last: Local<HashMap<usize, (usize, usize)>>,
 ) {
-    let Some(world) = sim.world.as_ref() else { return };
-    let Some(view) = View::of(&cameras) else { return };
+    let Some(world) = sim.world.as_ref() else {
+        return;
+    };
+    let Some(view) = View::of(&cameras) else {
+        return;
+    };
     let fs = &data.cfg.sounds.footsteps;
     let g = data.grid();
     for (layer, shape) in &layers {
         if layer.shadow || !shape.playing || shape.sequence.is_empty() {
             continue;
         }
-        let Some(unit) = world.units.get(layer.unit).filter(|u| u.alive && !u.is_air) else { continue };
+        let Some(unit) = world.units.get(layer.unit).filter(|u| u.alive && !u.is_air) else {
+            continue;
+        };
         let entry = last.entry(layer.unit).or_insert((usize::MAX, 0));
         if entry.0 == shape.step {
             continue;
@@ -2677,23 +4048,47 @@ fn footsteps(
         if shape.step % stride != 0 {
             continue;
         }
-        let Some(name) = fs.steps.get(&unit.kind).cloned() else { continue };
+        let Some(name) = fs.steps.get(&unit.kind).cloned() else {
+            continue;
+        };
         let names = bank.variants(&name);
         let pick = names[entry.1 % names.len()].clone();
         entry.1 += 1;
-        let Some((handle, base_db)) = bank.get_or_load(&pick, &mut sources) else { continue };
-        let Some(gain) = gain_at(&view, unit_to_world(unit, g), base_db, &data) else { continue };
-        commands.spawn((AudioPlayer::new(handle), PlaybackSettings::DESPAWN.with_volume(gain)));
+        let Some((handle, base_db)) = bank.get_or_load(&pick, &mut sources) else {
+            continue;
+        };
+        let Some(gain) = gain_at(&view, unit_to_world(unit, g), base_db, &data) else {
+            continue;
+        };
+        commands.spawn((
+            AudioPlayer::new(handle),
+            PlaybackSettings::DESPAWN.with_volume(gain),
+        ));
     }
 }
 
 /// The bed loop, started once, and sky noises at random intervals.
-fn ambient(mut commands: Commands, data: Res<GameData>, mut bank: ResMut<SoundBank>, mut sources: ResMut<Assets<AudioSource>>, time: Res<Time>, mut sky: ResMut<Sky>, mut started: Local<bool>) {
+fn ambient(
+    mut commands: Commands,
+    data: Res<GameData>,
+    mut bank: ResMut<SoundBank>,
+    mut sources: ResMut<Assets<AudioSource>>,
+    time: Res<Time>,
+    mut sky: ResMut<Sky>,
+    mut started: Local<bool>,
+) {
     let amb = &data.cfg.sounds.ambient;
     if !*started {
         *started = true;
-        if let Some((handle, db)) = amb.bed.as_deref().and_then(|b| bank.get_or_load(b, &mut sources)) {
-            commands.spawn((AudioPlayer::new(handle), PlaybackSettings::LOOP.with_volume(Volume::Decibels(db))));
+        if let Some((handle, db)) = amb
+            .bed
+            .as_deref()
+            .and_then(|b| bank.get_or_load(b, &mut sources))
+        {
+            commands.spawn((
+                AudioPlayer::new(handle),
+                PlaybackSettings::LOOP.with_volume(Volume::Decibels(db)),
+            ));
         }
     }
     if amb.sky.is_empty() {
@@ -2703,7 +4098,10 @@ fn ambient(mut commands: Commands, data: Res<GameData>, mut bank: ResMut<SoundBa
     if sky.timer.just_finished() {
         let pick = sky.rng.random_range(0..amb.sky.len());
         if let Some((handle, db)) = bank.get_or_load(&amb.sky[pick], &mut sources) {
-            commands.spawn((AudioPlayer::new(handle), PlaybackSettings::DESPAWN.with_volume(Volume::Decibels(db))));
+            commands.spawn((
+                AudioPlayer::new(handle),
+                PlaybackSettings::DESPAWN.with_volume(Volume::Decibels(db)),
+            ));
         }
         let wait = sky.wait(amb.sky_seconds);
         sky.timer = Timer::from_seconds(wait, TimerMode::Once);
@@ -2725,7 +4123,15 @@ fn verdict(w: &World, data: &GameData, me: u8) -> Option<String> {
 /// a turn is applied, then the turn's ticks run, the opponents act, and
 /// every so many turns the hash goes back to the server.
 #[allow(clippy::too_many_arguments)]
-fn online_step(world: &mut World, ais: &mut Vec<Ai>, data: &GameData, rec: &mut Recording, player: &mut Player, status: &mut Status, lobby: &mut Lobby) {
+fn online_step(
+    world: &mut World,
+    ais: &mut Vec<Ai>,
+    data: &GameData,
+    rec: &mut Recording,
+    player: &mut Player,
+    status: &mut Status,
+    lobby: &mut Lobby,
+) {
     use islefall_net::{ClientMsg, ServerMsg};
     let Some(net) = rec.net.as_mut() else { return };
     let messages = net.drain();
@@ -2738,33 +4144,66 @@ fn online_step(world: &mut World, ais: &mut Vec<Ai>, data: &GameData, rec: &mut 
                 status.say(format!("back in the game on {map}; waiting for the world"));
             }
             ServerMsg::SnapshotRequest => {
-                info!("sending a snapshot before turn {} for a returning player", net.turns_done);
-                net.send(ClientMsg::Snapshot { turn: net.turns_done, world: world.snapshot(), ais: islefall_sim::ai::encode_ais(ais) });
+                info!(
+                    "sending a snapshot before turn {} for a returning player",
+                    net.turns_done
+                );
+                net.send(ClientMsg::Snapshot {
+                    turn: net.turns_done,
+                    world: world.snapshot(),
+                    ais: islefall_sim::ai::encode_ais(ais),
+                });
             }
-            ServerMsg::Snapshot { turn, world: bytes, ais: ai_bytes } => {
-                match (World::restore(&bytes), islefall_sim::ai::decode_ais(&ai_bytes)) {
+            ServerMsg::Snapshot {
+                turn,
+                world: bytes,
+                ais: ai_bytes,
+            } => {
+                match (
+                    World::restore(&bytes),
+                    islefall_sim::ai::decode_ais(&ai_bytes),
+                ) {
                     (Ok(w), Ok(a)) => {
                         *world = w;
                         *ais = a;
                         net.turns_done = turn;
                         net.awaiting_snapshot = false;
-                        status.say(format!("the world arrived at turn {turn} (tick {})", world.tick));
+                        status.say(format!(
+                            "the world arrived at turn {turn} (tick {})",
+                            world.tick
+                        ));
                         let mut held = std::mem::take(&mut net.backlog);
                         held.sort_by_key(|(t, _)| *t);
                         held.dedup_by_key(|(t, _)| *t);
                         for (t, commands) in held {
                             if t >= turn {
-                                apply_turn(world, ais, data, net, rec.record.as_mut(), player, status, t, commands);
+                                apply_turn(
+                                    world,
+                                    ais,
+                                    data,
+                                    net,
+                                    rec.record.as_mut(),
+                                    player,
+                                    status,
+                                    t,
+                                    commands,
+                                );
                             }
                         }
                     }
-                    (Err(e), _) | (_, Err(e)) => status.say(format!("the snapshot could not be read: {e}")),
+                    (Err(e), _) | (_, Err(e)) => {
+                        status.say(format!("the snapshot could not be read: {e}"))
+                    }
                 }
             }
             ServerMsg::Turn { turn, commands } if net.awaiting_snapshot => {
                 net.backlog.push((turn, commands));
             }
-            ServerMsg::Welcome { player: id, turn_ticks, hash_every_turns } => {
+            ServerMsg::Welcome {
+                player: id,
+                turn_ticks,
+                hash_every_turns,
+            } => {
                 player.id = id;
                 rec.owner = id;
                 net.turn_ticks = turn_ticks.max(1);
@@ -2773,7 +4212,10 @@ fn online_step(world: &mut World, ais: &mut Vec<Ai>, data: &GameData, rec: &mut 
             }
             ServerMsg::Reject(why) => status.say(format!("the server refused us: {why}")),
             ServerMsg::Lobby { players } => {
-                let names: Vec<String> = players.iter().map(|p| format!("{}{}", p.name, if p.ready { " (ready)" } else { "" })).collect();
+                let names: Vec<String> = players
+                    .iter()
+                    .map(|p| format!("{}{}", p.name, if p.ready { " (ready)" } else { "" }))
+                    .collect();
                 status.say(format!("in the lobby: {}", names.join(", ")));
                 lobby.players = players;
             }
@@ -2782,7 +4224,17 @@ fn online_step(world: &mut World, ais: &mut Vec<Ai>, data: &GameData, rec: &mut 
                 lobby.open = false;
                 status.say(format!("the game starts on {map}"));
             }
-            ServerMsg::Turn { turn, commands } => apply_turn(world, ais, data, net, rec.record.as_mut(), player, status, turn, commands),
+            ServerMsg::Turn { turn, commands } => apply_turn(
+                world,
+                ais,
+                data,
+                net,
+                rec.record.as_mut(),
+                player,
+                status,
+                turn,
+                commands,
+            ),
             ServerMsg::Desync { turn, hashes } => {
                 warn!("DESYNC at turn {turn}: {hashes:?}");
                 status.say(format!("DESYNC at turn {turn}: the players' worlds differ"));
@@ -2796,7 +4248,17 @@ fn online_step(world: &mut World, ais: &mut Vec<Ai>, data: &GameData, rec: &mut 
 /// One turn of the server's: its commands, then its ticks with the
 /// opponents acting, then the hash when it is due.
 #[allow(clippy::too_many_arguments)]
-fn apply_turn(world: &mut World, ais: &mut [Ai], data: &GameData, net: &mut Net, record: Option<&mut (PathBuf, Replay)>, player: &Player, status: &mut Status, turn: u64, commands: Vec<(u8, Command)>) {
+fn apply_turn(
+    world: &mut World,
+    ais: &mut [Ai],
+    data: &GameData,
+    net: &mut Net,
+    record: Option<&mut (PathBuf, Replay)>,
+    player: &Player,
+    status: &mut Status,
+    turn: u64,
+    commands: Vec<(u8, Command)>,
+) {
     use islefall_net::ClientMsg;
     if turn != net.turns_done {
         warn!("turn {turn} arrived, expected {}", net.turns_done);
@@ -2816,7 +4278,10 @@ fn apply_turn(world: &mut World, ais: &mut [Ai], data: &GameData, net: &mut Net,
     for _ in 0..net.turn_ticks {
         world.step(&data.scripts);
         for ai in ais.iter_mut() {
-            let kit = islefall_sim::ai::AiKit { shooter: (ai.shooter.clone(), data.rules(&ai.shooter)), generator: (ai.generator.clone(), data.rules(&ai.generator)) };
+            let kit = islefall_sim::ai::AiKit {
+                shooter: (ai.shooter.clone(), data.rules(&ai.shooter)),
+                generator: (ai.generator.clone(), data.rules(&ai.generator)),
+            };
             ai.tick(world, &kit, &data.scripts);
         }
     }
@@ -2829,12 +4294,23 @@ fn apply_turn(world: &mut World, ais: &mut [Ai], data: &GameData, net: &mut Net,
 }
 
 /// Keep the window title showing the Storm Power reserve and Knowledge.
-fn title(sim: Res<Sim>, data: Res<GameData>, player: Res<Player>, mut windows: Query<&mut Window, With<PrimaryWindow>>, mut last: Local<Option<String>>) {
+fn title(
+    sim: Res<Sim>,
+    data: Res<GameData>,
+    player: Res<Player>,
+    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut last: Local<Option<String>>,
+) {
     let w = sim.world();
     let me = player.id as usize % data.cfg.sim.max_players;
     let now = match verdict(w, &data, player.id) {
         Some(v) => format!("Islefall - {v}"),
-        None => format!("Islefall - Storm Power {} - Knowledge {} ({} techs)", w.powers[me], w.knowledge, w.known_tech[me].len()),
+        None => format!(
+            "Islefall - Storm Power {} - Knowledge {} ({} techs)",
+            w.powers[me],
+            w.knowledge,
+            w.known_tech[me].len()
+        ),
     };
     if last.as_deref() == Some(now.as_str()) {
         return;
@@ -2846,15 +4322,34 @@ fn title(sim: Res<Sim>, data: Res<GameData>, player: Res<Player>, mut windows: Q
 }
 
 /// Fill the corner text from the rules' templates.
-fn hud(sim: Res<Sim>, data: Res<GameData>, player: Res<Player>, status: Res<Status>, viewer: Res<Viewer>, mut texts: Query<&mut Text, With<Hud>>) {
+fn hud(
+    sim: Res<Sim>,
+    data: Res<GameData>,
+    player: Res<Player>,
+    status: Res<Status>,
+    viewer: Res<Viewer>,
+    mut texts: Query<&mut Text, With<Hud>>,
+) {
     let w = sim.world();
     let tool = match &player.tool {
         Tool::Empty => "nothing in hand".to_string(),
-        Tool::Bridge(slot, _) => format!("bridge piece {} (slot {}); left-click drops it, right-click turns it", w.queue.slots.get(*slot).map(|p| p.name.as_str()).unwrap_or("?"), slot + 1),
+        Tool::Bridge(slot, _) => format!(
+            "bridge piece {} (slot {}); left-click drops it, right-click turns it",
+            w.queue
+                .slots
+                .get(*slot)
+                .map(|p| p.name.as_str())
+                .unwrap_or("?"),
+            slot + 1
+        ),
         Tool::Drop(stem) | Tool::Spawn(stem) => stem.clone(),
     };
     let me = player.id as usize % data.cfg.sim.max_players;
-    let opponents = w.players.iter().filter(|&&o| w.hostile(o, player.id) && !w.out.contains(&o)).count();
+    let opponents = w
+        .players
+        .iter()
+        .filter(|&&o| w.hostile(o, player.id) && !w.out.contains(&o))
+        .count();
     let fill = |t: &str| {
         t.replace("{power}", &w.powers[me].to_string())
             .replace("{knowledge}", &w.knowledge.to_string())
@@ -2916,7 +4411,12 @@ fn knowledge_chooser(
         // The campaign's way: the rules choose, through the same commands a click would send.
         let w = sim.world();
         let (known, offered) = (w.known_kinds(me), w.knowledge_choices(me));
-        let cmd = match data.scripts.knowledge_choice(&known, &offered, w.altar_level(me) as i64, data.cfg.knowledge.altar_levels as i64) {
+        let cmd = match data.scripts.knowledge_choice(
+            &known,
+            &offered,
+            w.altar_level(me) as i64,
+            data.cfg.knowledge.altar_levels as i64,
+        ) {
             Ok(Some(c)) if c.eq_ignore_ascii_case("upgrade") => Some(Command::UpgradeAltar),
             Ok(Some(kind)) => Some(Command::Learn { kind }),
             Ok(None) => None,
@@ -2950,7 +4450,13 @@ fn knowledge_chooser(
     let sb = &data.cfg.sidebar;
     let offered = w.knowledge_choices(me);
     let (level, top) = (w.altar_level(me), data.cfg.knowledge.altar_levels);
-    let name_of = |stem: &str| data.install.type_def(stem).and_then(|d| d.get_str("description")).unwrap_or(stem).to_string();
+    let name_of = |stem: &str| {
+        data.install
+            .type_def(stem)
+            .and_then(|d| d.get_str("description"))
+            .unwrap_or(stem)
+            .to_string()
+    };
     commands
         .spawn((
             Node {
@@ -2966,23 +4472,67 @@ fn knowledge_chooser(
             KnowledgePanel,
         ))
         .with_children(|panel| {
-            panel.spawn((Text::new(format!("The Furies offer Knowledge (Altar level {level})")), TextFont { font_size: (sb.font_size + 2.0).into(), ..default() }, TextColor(Color::srgb(1.0, 0.9, 0.4))));
+            panel.spawn((
+                Text::new(format!("The Furies offer Knowledge (Altar level {level})")),
+                TextFont {
+                    font_size: (sb.font_size + 2.0).into(),
+                    ..default()
+                },
+                TextColor(Color::srgb(1.0, 0.9, 0.4)),
+            ));
             for stem in &offered {
                 let lvl = data.rules(stem).level.max(1);
                 panel
-                    .spawn((Button, Node { padding: UiRect::all(px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)), KnowledgeButton(Some(stem.clone()))))
+                    .spawn((
+                        Button,
+                        Node {
+                            padding: UiRect::all(px(4)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)),
+                        KnowledgeButton(Some(stem.clone())),
+                    ))
                     .with_children(|b| {
-                        b.spawn((Text::new(format!("{} (level {lvl})", name_of(stem))), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::WHITE)));
+                        b.spawn((
+                            Text::new(format!("{} (level {lvl})", name_of(stem))),
+                            TextFont {
+                                font_size: sb.font_size.into(),
+                                ..default()
+                            },
+                            TextColor(Color::WHITE),
+                        ));
                     });
             }
             if offered.is_empty() {
-                panel.spawn((Text::new("Nothing new at this level."), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7))));
+                panel.spawn((
+                    Text::new("Nothing new at this level."),
+                    TextFont {
+                        font_size: sb.font_size.into(),
+                        ..default()
+                    },
+                    TextColor(Color::srgba(1.0, 1.0, 1.0, 0.7)),
+                ));
             }
             if level < top {
                 panel
-                    .spawn((Button, Node { padding: UiRect::all(px(4)), ..default() }, BackgroundColor(Color::srgba(1.0, 0.9, 0.4, 0.15)), KnowledgeButton(None)))
+                    .spawn((
+                        Button,
+                        Node {
+                            padding: UiRect::all(px(4)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(1.0, 0.9, 0.4, 0.15)),
+                        KnowledgeButton(None),
+                    ))
                     .with_children(|b| {
-                        b.spawn((Text::new(format!("Upgrade the Altar to level {}", level + 1)), TextFont { font_size: sb.font_size.into(), ..default() }, TextColor(Color::srgb(1.0, 0.9, 0.4))));
+                        b.spawn((
+                            Text::new(format!("Upgrade the Altar to level {}", level + 1)),
+                            TextFont {
+                                font_size: sb.font_size.into(),
+                                ..default()
+                            },
+                            TextColor(Color::srgb(1.0, 0.9, 0.4)),
+                        ));
                     });
             }
         });
@@ -2998,7 +4548,14 @@ fn sync_units(
     mut lib: ResMut<ShapeLibrary>,
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
-    mut layers: Query<(Entity, &mut Transform, &mut Sprite, &mut Anchor, &mut ShapeSprite, &mut UnitLayer)>,
+    mut layers: Query<(
+        Entity,
+        &mut Transform,
+        &mut Sprite,
+        &mut Anchor,
+        &mut ShapeSprite,
+        &mut UnitLayer,
+    )>,
     mut known: Local<usize>,
     mut generation: Local<u64>,
 ) {
@@ -3018,18 +4575,40 @@ fn sync_units(
         let i = *known;
         *known += 1;
         let unit = &w.units[i];
-        let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
-        let Some(shape) = lib.get_or_load(&data.install, palette, &unit.kind, &mut images, &mut layouts) else {
+        let palette = data
+            .install
+            .palette(&data.palette)
+            .expect("palette checked at start-up");
+        let Some(shape) = lib.get_or_load(
+            &data.install,
+            palette,
+            &unit.kind,
+            &mut images,
+            &mut layouts,
+        ) else {
             warn!("unit {i}: no sprites for {}", unit.kind);
             continue;
         };
-        let entities = spawn_animated(&mut commands, shape, unit.facing.animation(), unit_to_world(unit, g), Z_UNIT, false);
+        let entities = spawn_animated(
+            &mut commands,
+            shape,
+            unit.facing.animation(),
+            unit_to_world(unit, g),
+            Z_UNIT,
+            false,
+        );
         for (k, e) in entities.into_iter().enumerate() {
-            commands.entity(e).insert(UnitLayer { unit: i, label: unit.facing.animation().to_string(), shadow: k == 1 });
+            commands.entity(e).insert(UnitLayer {
+                unit: i,
+                label: unit.facing.animation().to_string(),
+                shadow: k == 1,
+            });
         }
     }
     for (entity, mut tf, mut sprite, mut anchor, mut shape, mut layer) in &mut layers {
-        let Some(unit) = w.units.get(layer.unit) else { continue };
+        let Some(unit) = w.units.get(layer.unit) else {
+            continue;
+        };
         if !unit.alive {
             commands.entity(entity).despawn();
             continue;
@@ -3051,7 +4630,12 @@ fn sync_units(
         let pose = data
             .cfg
             .animation
-            .pose(unit.floating, unit.praying > 0, unit.casting > 0, unit.facing)
+            .pose(
+                unit.floating,
+                unit.praying > 0,
+                unit.casting > 0,
+                unit.facing,
+            )
             .filter(|(l, _)| labels.iter().any(|x| x.eq_ignore_ascii_case(l)));
         let wanted = pose.map_or(unit.facing.animation(), |(l, _)| l);
         if !wanted.eq_ignore_ascii_case(&layer.label) {
@@ -3082,34 +4666,60 @@ fn sync_units(
 }
 
 /// Cell under the mouse cursor, if it is over the window.
-fn cursor_cell(windows: &Query<&Window, With<PrimaryWindow>>, cameras: &Query<(&Camera, &GlobalTransform), With<WorldCamera>>, g: &Grid) -> Option<Cell> {
-    let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cameras.single()) else { return None };
+fn cursor_cell(
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    cameras: &Query<(&Camera, &GlobalTransform), With<WorldCamera>>,
+    g: &Grid,
+) -> Option<Cell> {
+    let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cameras.single()) else {
+        return None;
+    };
     let cursor = window.cursor_position()?;
     let world_pos = camera.viewport_to_world_2d(cam_tf, cursor).ok()?;
     Some(world_to_cell(world_pos, g))
 }
 
 /// World position under the cursor.
-fn cursor_world(windows: &Query<&Window, With<PrimaryWindow>>, cameras: &Query<(&Camera, &GlobalTransform), With<WorldCamera>>) -> Option<Vec2> {
-    let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cameras.single()) else { return None };
-    camera.viewport_to_world_2d(cam_tf, window.cursor_position()?).ok()
+fn cursor_world(
+    windows: &Query<&Window, With<PrimaryWindow>>,
+    cameras: &Query<(&Camera, &GlobalTransform), With<WorldCamera>>,
+) -> Option<Vec2> {
+    let (Ok(window), Ok((camera, cam_tf))) = (windows.single(), cameras.single()) else {
+        return None;
+    };
+    camera
+        .viewport_to_world_2d(cam_tf, window.cursor_position()?)
+        .ok()
 }
 
 /// The unit whose drawn picture lies under `at`, nearest the front, among
 /// those `wanted` accepts. A walker's picture stands above its cell, so
 /// clicks land on the body, not the feet.
-fn unit_under(at: Vec2, layers: &Query<(&UnitLayer, &GlobalTransform, &Sprite, &ShapeSprite)>, wanted: impl Fn(usize) -> bool) -> Option<usize> {
+fn unit_under(
+    at: Vec2,
+    layers: &Query<(&UnitLayer, &GlobalTransform, &Sprite, &ShapeSprite)>,
+    wanted: impl Fn(usize) -> bool,
+) -> Option<usize> {
     let mut best: Option<(f32, usize)> = None;
     for (layer, tf, sprite, shape) in layers {
         if layer.shadow || !wanted(layer.unit) {
             continue;
         }
-        let Some(atlas) = &sprite.texture_atlas else { continue };
-        let Some(frame) = shape.frames.get(atlas.index) else { continue };
+        let Some(atlas) = &sprite.texture_atlas else {
+            continue;
+        };
+        let Some(frame) = shape.frames.get(atlas.index) else {
+            continue;
+        };
         let (w, h) = (frame.size.x as f32, frame.size.y as f32);
         let x0 = tf.translation().x - frame.hotspot.x;
         let top = tf.translation().y + frame.hotspot.y;
-        if at.x >= x0 && at.x <= x0 + w && at.y <= top && at.y >= top - h && best.is_none_or(|(y, _)| tf.translation().y < y) {
+        if at.x >= x0
+            && at.x <= x0 + w
+            && at.y <= top
+            && at.y >= top - h
+            && best.is_none_or(|(y, _)| tf.translation().y < y)
+        {
             best = Some((tf.translation().y, layer.unit));
         }
     }
@@ -3133,8 +4743,12 @@ fn mouse_actions(
     if (!left && !right) || over_sidebar(&windows, &data) {
         return;
     }
-    let Some(cell) = cursor_cell(&windows, &cameras, data.grid()) else { return };
-    let Some(at) = cursor_world(&windows, &cameras) else { return };
+    let Some(cell) = cursor_cell(&windows, &cameras, data.grid()) else {
+        return;
+    };
+    let Some(at) = cursor_world(&windows, &cameras) else {
+        return;
+    };
     let w = sim.world_mut();
     // Something in hand: the left button drops it, the right turns a piece.
     if !matches!(player.tool, Tool::Empty) {
@@ -3145,9 +4759,19 @@ fn mouse_actions(
             return;
         }
         let cmd = match player.tool.clone() {
-            Tool::Bridge(slot, rotations) => Command::PlacePiece { slot, rotations, at: cell },
-            Tool::Drop(stem) => Command::Drop { kind: stem, at: cell },
-            Tool::Spawn(stem) => Command::PlaceUnit { kind: stem, at: cell },
+            Tool::Bridge(slot, rotations) => Command::PlacePiece {
+                slot,
+                rotations,
+                at: cell,
+            },
+            Tool::Drop(stem) => Command::Drop {
+                kind: stem,
+                at: cell,
+            },
+            Tool::Spawn(stem) => Command::PlaceUnit {
+                kind: stem,
+                at: cell,
+            },
             Tool::Empty => return,
         };
         if let Some(applied) = rec.issue(w, &data.scripts, &mut status, cmd) {
@@ -3163,23 +4787,67 @@ fn mouse_actions(
         let sel = player.selected;
         // Selecting is local; everything else is a command.
         let me = player.id;
-        let mine = unit_under(at, &layers, |i| w.units.get(i).is_some_and(|u| u.alive && u.owner == me && u.carried_by.is_none()));
-        if let Some(i) = mine.or_else(|| w.units.iter().position(|u| u.alive && u.owner == me && u.carried_by.is_none() && u.cell() == cell)) {
+        let mine = unit_under(at, &layers, |i| {
+            w.units
+                .get(i)
+                .is_some_and(|u| u.alive && u.owner == me && u.carried_by.is_none())
+        });
+        if let Some(i) = mine.or_else(|| {
+            w.units.iter().position(|u| {
+                u.alive && u.owner == me && u.carried_by.is_none() && u.cell() == cell
+            })
+        }) {
             player.selected = i;
             status.say(format!("selected unit {i} ({})", w.units[i].kind));
             return;
         }
-        let enemy_priest = unit_under(at, &layers, |i| w.units.get(i).is_some_and(|u| u.alive && u.owner != me && u.is_priest));
-        let cmd = if let Some(p) = enemy_priest.or_else(|| w.units.iter().position(|u| u.alive && u.owner != me && u.is_priest && u.cell() == cell)) {
-            Command::Capture { unit: sel, priest: p }
-        } else if let Some(a) = w.structures.iter().position(|s| s.is_altar && s.owner == me && s.covers(cell)).filter(|_| w.units.get(sel).is_some_and(|u| u.carrying.is_some())) {
-            Command::Sacrifice { unit: sel, altar: a }
-        } else if let Some(o) = w.structures.iter().position(|s| s.is_obelisk && s.covers(cell)) {
-            Command::Read { unit: sel, obelisk: o }
-        } else if let Some(g) = w.structures.iter().position(|s| s.stock > 0 && s.covers(cell)) {
-            Command::Harvest { unit: sel, geyser: g }
+        let enemy_priest = unit_under(at, &layers, |i| {
+            w.units
+                .get(i)
+                .is_some_and(|u| u.alive && u.owner != me && u.is_priest)
+        });
+        let cmd = if let Some(p) = enemy_priest.or_else(|| {
+            w.units
+                .iter()
+                .position(|u| u.alive && u.owner != me && u.is_priest && u.cell() == cell)
+        }) {
+            Command::Capture {
+                unit: sel,
+                priest: p,
+            }
+        } else if let Some(a) = w
+            .structures
+            .iter()
+            .position(|s| s.is_altar && s.owner == me && s.covers(cell))
+            .filter(|_| w.units.get(sel).is_some_and(|u| u.carrying.is_some()))
+        {
+            Command::Sacrifice {
+                unit: sel,
+                altar: a,
+            }
+        } else if let Some(o) = w
+            .structures
+            .iter()
+            .position(|s| s.is_obelisk && s.covers(cell))
+        {
+            Command::Read {
+                unit: sel,
+                obelisk: o,
+            }
+        } else if let Some(g) = w
+            .structures
+            .iter()
+            .position(|s| s.stock > 0 && s.covers(cell))
+        {
+            Command::Harvest {
+                unit: sel,
+                geyser: g,
+            }
         } else {
-            Command::Move { unit: sel, to: cell }
+            Command::Move {
+                unit: sel,
+                to: cell,
+            }
         };
         rec.issue(w, &data.scripts, &mut status, cmd);
     }
@@ -3189,17 +4857,47 @@ fn mouse_actions(
 fn key_code(name: &str) -> Option<KeyCode> {
     let c = name.chars().next()?.to_ascii_uppercase();
     Some(match c {
-        'A' => KeyCode::KeyA, 'B' => KeyCode::KeyB, 'C' => KeyCode::KeyC, 'D' => KeyCode::KeyD, 'E' => KeyCode::KeyE,
-        'F' => KeyCode::KeyF, 'G' => KeyCode::KeyG, 'H' => KeyCode::KeyH, 'I' => KeyCode::KeyI, 'J' => KeyCode::KeyJ,
-        'K' => KeyCode::KeyK, 'L' => KeyCode::KeyL, 'M' => KeyCode::KeyM, 'N' => KeyCode::KeyN, 'O' => KeyCode::KeyO,
-        'P' => KeyCode::KeyP, 'Q' => KeyCode::KeyQ, 'R' => KeyCode::KeyR, 'S' => KeyCode::KeyS, 'T' => KeyCode::KeyT,
-        'U' => KeyCode::KeyU, 'V' => KeyCode::KeyV, 'W' => KeyCode::KeyW, 'X' => KeyCode::KeyX, 'Y' => KeyCode::KeyY,
+        'A' => KeyCode::KeyA,
+        'B' => KeyCode::KeyB,
+        'C' => KeyCode::KeyC,
+        'D' => KeyCode::KeyD,
+        'E' => KeyCode::KeyE,
+        'F' => KeyCode::KeyF,
+        'G' => KeyCode::KeyG,
+        'H' => KeyCode::KeyH,
+        'I' => KeyCode::KeyI,
+        'J' => KeyCode::KeyJ,
+        'K' => KeyCode::KeyK,
+        'L' => KeyCode::KeyL,
+        'M' => KeyCode::KeyM,
+        'N' => KeyCode::KeyN,
+        'O' => KeyCode::KeyO,
+        'P' => KeyCode::KeyP,
+        'Q' => KeyCode::KeyQ,
+        'R' => KeyCode::KeyR,
+        'S' => KeyCode::KeyS,
+        'T' => KeyCode::KeyT,
+        'U' => KeyCode::KeyU,
+        'V' => KeyCode::KeyV,
+        'W' => KeyCode::KeyW,
+        'X' => KeyCode::KeyX,
+        'Y' => KeyCode::KeyY,
         'Z' => KeyCode::KeyZ,
         _ => return None,
     })
 }
 
-const DIGIT_KEYS: [KeyCode; 9] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6, KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9];
+const DIGIT_KEYS: [KeyCode; 9] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+];
 
 /// Ctrl+W and Ctrl+Q leave the game, as they close a window or quit a
 /// program elsewhere. (The desktop's own Alt+F4 and the window's close
@@ -3214,7 +4912,13 @@ fn quit_keys(keys: Res<ButtonInput<KeyCode>>, mut exit: MessageWriter<AppExit>) 
 /// Ctrl+Z: take the player's latest command back. The world returns to the
 /// moment before it and runs forward to now without it, so only that
 /// command is lost and the clock does not turn back. Offline only.
-fn undo_key(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<GameData>, mut rec: ResMut<Recording>, mut status: ResMut<Status>) {
+fn undo_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut sim: ResMut<Sim>,
+    data: Res<GameData>,
+    mut rec: ResMut<Recording>,
+    mut status: ResMut<Status>,
+) {
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     if !ctrl || !keys.just_pressed(KeyCode::KeyZ) {
         return;
@@ -3223,13 +4927,22 @@ fn undo_key(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Gam
         status.say("no taking back in a network game".into());
         return;
     }
-    let Some(now) = sim.world.as_ref().map(|w| w.tick) else { return };
+    let Some(now) = sim.world.as_ref().map(|w| w.tick) else {
+        return;
+    };
     let Some(point) = rec.undo.pop() else {
         status.say("nothing to take back".into());
         return;
     };
     let back = now.saturating_sub(point.tick);
-    let (mut world, mut ais) = match (World::restore(&point.world), if point.ais.is_empty() { Ok(Vec::new()) } else { islefall_sim::ai::decode_ais(&point.ais) }) {
+    let (mut world, mut ais) = match (
+        World::restore(&point.world),
+        if point.ais.is_empty() {
+            Ok(Vec::new())
+        } else {
+            islefall_sim::ai::decode_ais(&point.ais)
+        },
+    ) {
         (Ok(w), Ok(a)) => (w, a),
         (Err(e), _) | (_, Err(e)) => {
             status.say(format!("cannot take it back: {e}"));
@@ -3240,7 +4953,10 @@ fn undo_key(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Gam
     for _ in 0..back {
         world.step(&data.scripts);
         for ai in ais.iter_mut() {
-            let kit = islefall_sim::ai::AiKit { shooter: (ai.shooter.clone(), data.rules(&ai.shooter)), generator: (ai.generator.clone(), data.rules(&ai.generator)) };
+            let kit = islefall_sim::ai::AiKit {
+                shooter: (ai.shooter.clone(), data.rules(&ai.shooter)),
+                generator: (ai.generator.clone(), data.rules(&ai.generator)),
+            };
             ai.tick(&mut world, &kit, &data.scripts);
         }
     }
@@ -3248,7 +4964,10 @@ fn undo_key(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Gam
     world.take_events();
     rec.ai_state = islefall_sim::ai::encode_ais(&ais);
     if let Some((path, replay)) = rec.record.as_mut() {
-        let owner = replay.commands.iter().rposition(|e| e.tick == point.tick && e.accepted);
+        let owner = replay
+            .commands
+            .iter()
+            .rposition(|e| e.tick == point.tick && e.accepted);
         if let Some(k) = owner {
             replay.commands.remove(k);
             let _ = replay.save(&*path);
@@ -3260,14 +4979,25 @@ fn undo_key(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Gam
     status.say(format!("taken back: {}", point.what));
 }
 
-fn tool_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<GameData>, mut player: ResMut<Player>, mut status: ResMut<Status>, mut rec: ResMut<Recording>) {
+fn tool_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut sim: ResMut<Sim>,
+    data: Res<GameData>,
+    mut player: ResMut<Player>,
+    mut status: ResMut<Status>,
+    mut rec: ResMut<Recording>,
+) {
     // Ctrl with a letter is a command of its own (Ctrl+Z), not a tool.
     if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
         return;
     }
     if keys.just_pressed(KeyCode::KeyX) || keys.just_pressed(KeyCode::KeyY) {
         let sel = player.selected;
-        let cmd = if keys.just_pressed(KeyCode::KeyX) { Command::Cast { unit: sel } } else { Command::Pray { unit: sel } };
+        let cmd = if keys.just_pressed(KeyCode::KeyX) {
+            Command::Cast { unit: sel }
+        } else {
+            Command::Pray { unit: sel }
+        };
         rec.issue(sim.world_mut(), &data.scripts, &mut status, cmd);
         return;
     }
@@ -3284,14 +5014,36 @@ fn tool_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Ga
         }
         return;
     }
-    let slot_keys: Vec<Option<KeyCode>> = data.cfg.controls.slot_keys.iter().map(|k| key_code(k)).collect();
-    if let Some(slot) = slot_keys.iter().position(|k| k.is_some_and(|k| keys.just_pressed(k))).filter(|&i| i < sim.world().queue.slots.len()) {
+    let slot_keys: Vec<Option<KeyCode>> = data
+        .cfg
+        .controls
+        .slot_keys
+        .iter()
+        .map(|k| key_code(k))
+        .collect();
+    if let Some(slot) = slot_keys
+        .iter()
+        .position(|k| k.is_some_and(|k| keys.just_pressed(k)))
+        .filter(|&i| i < sim.world().queue.slots.len())
+    {
         player.tool = Tool::Bridge(slot, 0);
-        status.say(format!("tool: bridge piece {} from slot {}", sim.world().queue.slots[slot].name, slot + 1));
+        status.say(format!(
+            "tool: bridge piece {} from slot {}",
+            sim.world().queue.slots[slot].name,
+            slot + 1
+        ));
         return;
     }
-    let unit_key = data.cfg.controls.unit_keys.iter().position(|k| key_code(k).is_some_and(|k| keys.just_pressed(k)));
-    let build_key = DIGIT_KEYS.iter().position(|k| keys.just_pressed(*k)).filter(|&i| i < data.cfg.controls.build_tools.len());
+    let unit_key = data
+        .cfg
+        .controls
+        .unit_keys
+        .iter()
+        .position(|k| key_code(k).is_some_and(|k| keys.just_pressed(k)));
+    let build_key = DIGIT_KEYS
+        .iter()
+        .position(|k| keys.just_pressed(*k))
+        .filter(|&i| i < data.cfg.controls.build_tools.len());
     let (stem, spawn) = match (unit_key, build_key) {
         (Some(i), _) => (data.cfg.controls.unit_tools[i].clone(), true),
         (None, Some(i)) => (data.cfg.controls.build_tools[i].clone(), false),
@@ -3304,9 +5056,18 @@ fn tool_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Ga
     // Picking a Battle unit puts it into production at a Workshop, as the manual's menu would.
     let rules = data.rules(&stem);
     if rules.energy.is_some() && !sim.world().in_production(player.id, &stem) {
-        rec.issue(sim.world_mut(), &data.scripts, &mut status, Command::Produce { kind: stem.clone() });
+        rec.issue(
+            sim.world_mut(),
+            &data.scripts,
+            &mut status,
+            Command::Produce { kind: stem.clone() },
+        );
     }
-    player.tool = if spawn { Tool::Spawn(stem) } else { Tool::Drop(stem) };
+    player.tool = if spawn {
+        Tool::Spawn(stem)
+    } else {
+        Tool::Drop(stem)
+    };
     info!("tool: {:?}", player.tool);
 }
 
@@ -3321,19 +5082,37 @@ fn bridge_keys(
     data: Res<GameData>,
     mut sim: ResMut<Sim>,
 ) {
-    let (crack, harden, destroy) = (keys.just_pressed(KeyCode::KeyC), keys.just_pressed(KeyCode::KeyH), keys.just_pressed(KeyCode::Delete));
+    let (crack, harden, destroy) = (
+        keys.just_pressed(KeyCode::KeyC),
+        keys.just_pressed(KeyCode::KeyH),
+        keys.just_pressed(KeyCode::Delete),
+    );
     let salvage = keys.just_pressed(KeyCode::KeyV);
     let upgrade = keys.just_pressed(KeyCode::KeyG);
     if !crack && !harden && !destroy && !salvage && !upgrade {
         return;
     }
-    let Some(cell) = cursor_cell(&windows, &cameras, data.grid()) else { return };
+    let Some(cell) = cursor_cell(&windows, &cameras, data.grid()) else {
+        return;
+    };
     let w = sim.world_mut();
     let cmd = if upgrade {
-        let Some(i) = w.structures.iter().position(|s| s.owner == player.id && s.slots > 0 && s.covers(cell)) else { return };
+        let Some(i) = w
+            .structures
+            .iter()
+            .position(|s| s.owner == player.id && s.slots > 0 && s.covers(cell))
+        else {
+            return;
+        };
         Command::Upgrade { structure: i }
     } else if salvage {
-        let Some(i) = w.structures.iter().position(|s| s.owner == player.id && s.covers(cell)) else { return };
+        let Some(i) = w
+            .structures
+            .iter()
+            .position(|s| s.owner == player.id && s.covers(cell))
+        else {
+            return;
+        };
         Command::Salvage { structure: i }
     } else if crack {
         Command::CrackBridge { at: cell }
@@ -3363,12 +5142,16 @@ fn ghost(
     if over_sidebar(&windows, &data) {
         return;
     }
-    let Some(cell) = cursor_cell(&windows, &cameras, g) else { return };
+    let Some(cell) = cursor_cell(&windows, &cameras, g) else {
+        return;
+    };
     let w = sim.world();
     let (cells, ok) = match &player.tool {
         Tool::Empty => return,
         Tool::Bridge(slot, rotations) => {
-            let Some(mut piece) = w.queue.slots.get(*slot).cloned() else { return };
+            let Some(mut piece) = w.queue.slots.get(*slot).cloned() else {
+                return;
+            };
             for _ in 0..(*rotations % 4) {
                 piece = piece.rotated();
             }
@@ -3378,7 +5161,13 @@ fn ghost(
         }
         Tool::Drop(stem) => {
             let rules = data.rules(stem);
-            let probe = islefall_sim::Structure::new(stem.as_str(), cell, rules.foot_x, rules.foot_y, islefall_sim::Walk::Free);
+            let probe = islefall_sim::Structure::new(
+                stem.as_str(),
+                cell,
+                rules.foot_x,
+                rules.foot_y,
+                islefall_sim::Walk::Free,
+            );
             let ok = w.can_drop(&rules, cell).is_ok()
                 && w.check_ownership(player.id, &rules, cell).is_ok()
                 && rules.tech_bit.is_none_or(|b| w.knows_tech(player.id, b))
@@ -3395,7 +5184,11 @@ fn ghost(
             (vec![cell], ok)
         }
     };
-    let color = if ok { Color::srgba(0.2, 1.0, 0.2, 0.35) } else { Color::srgba(1.0, 0.2, 0.2, 0.35) };
+    let color = if ok {
+        Color::srgba(0.2, 1.0, 0.2, 0.35)
+    } else {
+        Color::srgba(1.0, 0.2, 0.2, 0.35)
+    };
     for c in cells {
         let (x, y) = c.centre_px(g);
         commands.spawn((
@@ -3430,12 +5223,25 @@ fn overlays(
     }
     let w = sim.world();
     let g = data.grid();
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     // The selected unit: a pulsing ring on the ground round its feet.
-    if let Some(u) = w.units.get(player.selected).filter(|u| u.alive && u.owner == player.id) {
+    if let Some(u) = w
+        .units
+        .get(player.selected)
+        .filter(|u| u.alive && u.owner == player.id)
+    {
         let hud = &data.cfg.hud;
-        let pulse = 0.65 + 0.35 * (time.elapsed_secs() * hud.selection_pulse * std::f32::consts::TAU).sin();
-        let c = Color::srgba(hud.selection_colour[0], hud.selection_colour[1], hud.selection_colour[2], pulse);
+        let pulse =
+            0.65 + 0.35 * (time.elapsed_secs() * hud.selection_pulse * std::f32::consts::TAU).sin();
+        let c = Color::srgba(
+            hud.selection_colour[0],
+            hud.selection_colour[1],
+            hud.selection_colour[2],
+            pulse,
+        );
         let feet = unit_to_world(u, g);
         let (rw, rh) = (hud.selection_ring[0] / 2.0, hud.selection_ring[1] / 2.0);
         let dots = 28;
@@ -3443,39 +5249,76 @@ fn overlays(
             let a = k as f32 / dots as f32 * std::f32::consts::TAU;
             let (x, y) = (feet.x + rw * a.cos(), feet.y + rh * a.sin());
             // On the ground: over the terrain and the shadows, under every unit and structure.
-            commands.spawn((solid(&white, c, Vec2::new(2.0, 2.0)), Transform::from_translation(Vec3::new(x, y, Z_SHADOW + 0.5)), Overlay));
+            commands.spawn((
+                solid(&white, c, Vec2::new(2.0, 2.0)),
+                Transform::from_translation(Vec3::new(x, y, Z_SHADOW + 0.5)),
+                Overlay,
+            ));
         }
     }
     // Barriers between barricade posts: a beam in the type's colour.
     for line in w.fence_lines() {
-        let Some(c) = data.cfg.fences.colours.get(&line.kind) else { continue };
+        let Some(c) = data.cfg.fences.colours.get(&line.kind) else {
+            continue;
+        };
         let (a, b) = (cell_to_world(line.from, g), cell_to_world(line.to, g));
         let pulse = 0.8 + 0.2 * (time.elapsed_secs() * 4.0).sin();
         let colour = Color::srgba(c[0], c[1], c[2], c[3] * pulse);
         let d = b - a;
         let mid = (a + b) / 2.0;
         let beam = solid(&white, colour, Vec2::new(d.length(), 4.0));
-        commands.spawn((beam, Transform::from_translation(mid.extend(Z_UNIT - 0.4)).with_rotation(Quat::from_rotation_z(d.y.atan2(d.x))), Overlay));
+        commands.spawn((
+            beam,
+            Transform::from_translation(mid.extend(Z_UNIT - 0.4))
+                .with_rotation(Quat::from_rotation_z(d.y.atan2(d.x))),
+            Overlay,
+        ));
     }
     // Each player's island label over their Altar: name, Level and Rank
     // (the manual: other players can see your level, printed on your island).
     let hud = &data.cfg.hud;
     if hud.island_labels {
-        let mine = local_name.get_or_insert_with(|| std::env::var("ISLEFALL_NAME").unwrap_or_else(|_| whoami())).clone();
+        let mine = local_name
+            .get_or_insert_with(|| std::env::var("ISLEFALL_NAME").unwrap_or_else(|_| whoami()))
+            .clone();
         for &owner in &w.players {
-            let Some(altar) = w.structures.iter().find(|s| s.is_altar && s.owner == owner) else { continue };
+            let Some(altar) = w.structures.iter().find(|s| s.is_altar && s.owner == owner) else {
+                continue;
+            };
             let name = lobby
                 .players
                 .iter()
                 .find(|p| p.id == owner)
                 .map(|p| p.name.clone())
-                .or_else(|| data.map.names.get(&owner).cloned().filter(|_| owner != player.id))
-                .unwrap_or_else(|| if owner == player.id { mine.clone() } else { format!("the {} tribe", theme_name(w.island_theme_at(altar.centre()))) });
-            let label = format!("{name}   Level {}   Rank {}", w.altar_level(owner), w.rank(owner));
+                .or_else(|| {
+                    data.map
+                        .names
+                        .get(&owner)
+                        .cloned()
+                        .filter(|_| owner != player.id)
+                })
+                .unwrap_or_else(|| {
+                    if owner == player.id {
+                        mine.clone()
+                    } else {
+                        format!(
+                            "the {} tribe",
+                            theme_name(w.island_theme_at(altar.centre()))
+                        )
+                    }
+                });
+            let label = format!(
+                "{name}   Level {}   Rank {}",
+                w.altar_level(owner),
+                w.rank(owner)
+            );
             let pos = cell_to_world(altar.centre(), g) + Vec2::new(0.0, hud.island_label_lift);
             commands.spawn((
                 Text2d::new(label),
-                TextFont { font_size: hud.island_label_size.into(), ..default() },
+                TextFont {
+                    font_size: hud.island_label_size.into(),
+                    ..default()
+                },
                 TextColor(Color::srgba(1.0, 0.95, 0.7, 0.9)),
                 Anchor::BOTTOM_CENTER,
                 Transform::from_translation(pos.extend(Z_UNIT + 1.0)),
@@ -3490,32 +5333,76 @@ fn overlays(
         }
         let p = unit_to_world(u, g);
         if let Some(spell) = &u.spell {
-            if let Some(shape) = lib.get_or_load(&data.install, palette, spell, &mut images, &mut layouts) {
-                let frame = data.install.type_def(spell).and_then(|d| d.frames.iter().position(|f| f.has_flag("baseframe") || f.has_flag("default"))).unwrap_or(0);
+            if let Some(shape) =
+                lib.get_or_load(&data.install, palette, spell, &mut images, &mut layouts)
+            {
+                let frame = data
+                    .install
+                    .type_def(spell)
+                    .and_then(|d| {
+                        d.frames
+                            .iter()
+                            .position(|f| f.has_flag("baseframe") || f.has_flag("default"))
+                    })
+                    .unwrap_or(0);
                 if frame < shape.frames.len() {
-                    let e = world::spawn_frame(&mut commands, shape, frame, Vec2::new(p.x, p.y + 30.0), 62.0);
+                    let e = world::spawn_frame(
+                        &mut commands,
+                        shape,
+                        frame,
+                        Vec2::new(p.x, p.y + 30.0),
+                        62.0,
+                    );
                     commands.entity(e).insert(Overlay);
                 }
                 if i == player.selected && u.owner == player.id {
                     let range = data.rules(spell).spell_range;
-                    let size = Vec2::new(((2 * range + 1) * g.cell_w) as f32, ((2 * range + 1) * g.cell_h) as f32);
-                    commands.spawn((solid(&white, Color::srgba(0.6, 0.4, 1.0, 0.12), size), Transform::from_translation(Vec3::new(p.x, p.y + g.cell_h as f32 / 2.0, 58.0)), Overlay));
+                    let size = Vec2::new(
+                        ((2 * range + 1) * g.cell_w) as f32,
+                        ((2 * range + 1) * g.cell_h) as f32,
+                    );
+                    commands.spawn((
+                        solid(&white, Color::srgba(0.6, 0.4, 1.0, 0.12), size),
+                        Transform::from_translation(Vec3::new(
+                            p.x,
+                            p.y + g.cell_h as f32 / 2.0,
+                            58.0,
+                        )),
+                        Overlay,
+                    ));
                 }
             }
         }
         // The crystal a harvester carries home, over its body.
         if u.carried_crystals() > 0 {
             if let Some(kind) = data.cfg.hud.carried_crystal.as_deref() {
-                if let Some(shape) = lib.get_or_load(&data.install, palette, kind, &mut images, &mut layouts) {
+                if let Some(shape) =
+                    lib.get_or_load(&data.install, palette, kind, &mut images, &mut layouts)
+                {
                     let seq = animation_sequence(&shape.labels, "A");
                     if !seq.is_empty() {
-                        let step = (time.elapsed_secs() * data.cfg.controls.animation_fps) as usize % seq.len();
+                        let step = (time.elapsed_secs() * data.cfg.controls.animation_fps) as usize
+                            % seq.len();
                         let (_, row) = u.pos_f32();
                         let hud = &data.cfg.hud;
-                        let z = if u.is_air { Z_UNIT + 0.01 } else { depth_z(Z_STRUCTURE, row) + 0.01 };
+                        let z = if u.is_air {
+                            Z_UNIT + 0.01
+                        } else {
+                            depth_z(Z_STRUCTURE, row) + 0.01
+                        };
                         let at = Vec3::new(p.x, p.y + hud.carried_lift, z);
-                        let e = world::spawn_frame(&mut commands, shape, seq[step], at.truncate(), at.z);
-                        commands.entity(e).insert((Overlay, Transform::from_translation(at).with_scale(Vec3::splat(hud.carried_scale))));
+                        let e = world::spawn_frame(
+                            &mut commands,
+                            shape,
+                            seq[step],
+                            at.truncate(),
+                            at.z,
+                        );
+                        commands.entity(e).insert((
+                            Overlay,
+                            Transform::from_translation(at)
+                                .with_scale(Vec3::splat(hud.carried_scale)),
+                        ));
                     }
                 }
             }
@@ -3530,13 +5417,27 @@ fn overlays(
             None
         };
         if let Some(c) = mark {
-            commands.spawn((solid(&white, c, Vec2::new(16.0, 16.0)), Transform::from_translation(Vec3::new(p.x, p.y + 8.0, 59.5)), Overlay));
+            commands.spawn((
+                solid(&white, c, Vec2::new(16.0, 16.0)),
+                Transform::from_translation(Vec3::new(p.x, p.y + 8.0, 59.5)),
+                Overlay,
+            ));
         }
     }
     let bar = |commands: &mut Commands, pos: Vec2, width: f32, frac: f32| {
         let back = Color::srgba(0.1, 0.1, 0.1, 0.8);
-        let front = if frac > 0.6 { Color::srgb(0.2, 0.9, 0.2) } else if frac > 0.3 { Color::srgb(0.9, 0.9, 0.2) } else { Color::srgb(0.9, 0.2, 0.2) };
-        commands.spawn((solid(&white, back, Vec2::new(width, 3.0)), Transform::from_translation(pos.extend(60.0)), Overlay));
+        let front = if frac > 0.6 {
+            Color::srgb(0.2, 0.9, 0.2)
+        } else if frac > 0.3 {
+            Color::srgb(0.9, 0.9, 0.2)
+        } else {
+            Color::srgb(0.9, 0.2, 0.2)
+        };
+        commands.spawn((
+            solid(&white, back, Vec2::new(width, 3.0)),
+            Transform::from_translation(pos.extend(60.0)),
+            Overlay,
+        ));
         let wdt = (width - 1.0) * frac.clamp(0.0, 1.0);
         commands.spawn((
             solid(&white, front, Vec2::new(wdt.max(0.5), 2.0)),
@@ -3547,15 +5448,34 @@ fn overlays(
     for s in &w.structures {
         let (x, y) = s.cell.top_left_px(g);
         let width = (s.foot_x * g.cell_w) as f32;
-        let top = Vec2::new(x as f32 + g.cell_w as f32 - width / 2.0, -(y as f32 - ((s.foot_y - 1) * g.cell_h) as f32) + 4.0);
+        let top = Vec2::new(
+            x as f32 + g.cell_w as f32 - width / 2.0,
+            -(y as f32 - ((s.foot_y - 1) * g.cell_h) as f32) + 4.0,
+        );
         if !s.complete() {
             // Build progress in blue while the stream works.
             let frac = s.progress();
-            commands.spawn((solid(&white, Color::srgba(0.1, 0.1, 0.1, 0.8), Vec2::new(width, 3.0)), Transform::from_translation(top.extend(60.0)), Overlay));
+            commands.spawn((
+                solid(
+                    &white,
+                    Color::srgba(0.1, 0.1, 0.1, 0.8),
+                    Vec2::new(width, 3.0),
+                ),
+                Transform::from_translation(top.extend(60.0)),
+                Overlay,
+            ));
             let wdt = (width - 1.0) * frac.clamp(0.0, 1.0);
             commands.spawn((
-                solid(&white, Color::srgb(0.3, 0.6, 1.0), Vec2::new(wdt.max(0.5), 2.0)),
-                Transform::from_translation(Vec3::new(top.x - (width - 1.0 - wdt) / 2.0, top.y, 60.1)),
+                solid(
+                    &white,
+                    Color::srgb(0.3, 0.6, 1.0),
+                    Vec2::new(wdt.max(0.5), 2.0),
+                ),
+                Transform::from_translation(Vec3::new(
+                    top.x - (width - 1.0 - wdt) / 2.0,
+                    top.y,
+                    60.1,
+                )),
                 Overlay,
             ));
         } else if s.max_hp > 0 && s.hp < s.max_hp {
@@ -3568,22 +5488,44 @@ fn overlays(
         }
         let p = unit_to_world(u, g);
         if u.hp < u.max_hp {
-            bar(&mut commands, Vec2::new(p.x, p.y + 22.0), 12.0, u.hp as f32 / u.max_hp as f32);
+            bar(
+                &mut commands,
+                Vec2::new(p.x, p.y + 22.0),
+                12.0,
+                u.hp as f32 / u.max_hp as f32,
+            );
         }
         if u.stunned {
             // The original's shield, its frame chosen by the clock since the overlay is redrawn each frame.
             let shield = data.cfg.effects.stunned.as_ref().and_then(|fx| {
-                let shape = lib.get_or_load(&data.install, palette, &fx.kind, &mut images, &mut layouts)?;
+                let shape =
+                    lib.get_or_load(&data.install, palette, &fx.kind, &mut images, &mut layouts)?;
                 let seq = animation_sequence(&shape.labels, &fx.label);
-                let frame = *seq.get((time.elapsed_secs() * data.cfg.effects.fps) as usize % seq.len().max(1))?;
-                Some((shape.image.clone(), shape.layout.clone(), shape.frames[frame].anchor(), frame))
+                let frame = *seq.get(
+                    (time.elapsed_secs() * data.cfg.effects.fps) as usize % seq.len().max(1),
+                )?;
+                Some((
+                    shape.image.clone(),
+                    shape.layout.clone(),
+                    shape.frames[frame].anchor(),
+                    frame,
+                ))
             });
             if let Some((image, layout, anchor, index)) = shield {
-                commands.spawn((Sprite::from_atlas_image(image, TextureAtlas { layout, index }), anchor, Transform::from_translation(p.extend(59.0)), Overlay));
+                commands.spawn((
+                    Sprite::from_atlas_image(image, TextureAtlas { layout, index }),
+                    anchor,
+                    Transform::from_translation(p.extend(59.0)),
+                    Overlay,
+                ));
                 continue;
             }
             commands.spawn((
-                solid(&white, Color::srgba(1.0, 0.95, 0.3, 0.45), Vec2::new(18.0, 12.0)),
+                solid(
+                    &white,
+                    Color::srgba(1.0, 0.95, 0.3, 0.45),
+                    Vec2::new(18.0, 12.0),
+                ),
                 Transform::from_translation(Vec3::new(p.x, p.y - 2.0, 59.0)),
                 Overlay,
             ));
@@ -3597,7 +5539,15 @@ fn overlays(
     });
     for &(_, to, left) in tracers.iter() {
         let alpha = (left / data.cfg.projectiles.flash_seconds.max(0.01)).clamp(0.0, 1.0);
-        commands.spawn((solid(&white, Color::srgba(1.0, 0.8, 0.3, alpha), Vec2::new(7.0, 7.0)), Transform::from_translation(to.extend(61.0)), Overlay));
+        commands.spawn((
+            solid(
+                &white,
+                Color::srgba(1.0, 0.8, 0.3, alpha),
+                Vec2::new(7.0, 7.0),
+            ),
+            Transform::from_translation(to.extend(61.0)),
+            Overlay,
+        ));
     }
     for hit in landed.0.drain(..) {
         tracers.push((hit, hit, data.cfg.projectiles.flash_seconds));
@@ -3626,9 +5576,16 @@ fn sync_energy_rings(
     for e in &existing {
         commands.entity(e).despawn();
     }
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     let energy = &data.cfg.energy;
-    for s in w.structures.iter().filter(|s| s.owner == player.id && s.produces.is_some() && s.complete()) {
+    for s in w
+        .structures
+        .iter()
+        .filter(|s| s.owner == player.id && s.produces.is_some() && s.complete())
+    {
         let (x, y) = s.centre().centre_px(data.grid());
         let centre = Vec2::new(x as f32, -(y as f32));
         // The original's twinkling stars in the theme's colour, else a generated one.
@@ -3636,23 +5593,49 @@ fn sync_energy_rings(
         let star = energy.star_type.as_deref().and_then(|t| {
             let label = energy.star_labels.get(theme_name)?;
             let shape = lib.get_or_load(&data.install, palette, t, &mut images, &mut layouts)?;
-            let seq: Vec<usize> = (0..shape.labels.len()).filter(|&i| shape.labels[i].eq_ignore_ascii_case(label)).collect();
-            (!seq.is_empty()).then(|| (shape.image.clone(), shape.layout.clone(), shape.frames.clone(), seq))
+            let seq: Vec<usize> = (0..shape.labels.len())
+                .filter(|&i| shape.labels[i].eq_ignore_ascii_case(label))
+                .collect();
+            (!seq.is_empty()).then(|| {
+                (
+                    shape.image.clone(),
+                    shape.layout.clone(),
+                    shape.frames.clone(),
+                    seq,
+                )
+            })
         });
         for index in 0..energy.stars {
             match &star {
                 Some((image, layout, frames, seq)) => {
                     let first = seq[(index as usize) % seq.len()];
                     commands.spawn((
-                        Sprite::from_atlas_image(image.clone(), TextureAtlas { layout: layout.clone(), index: first }),
+                        Sprite::from_atlas_image(
+                            image.clone(),
+                            TextureAtlas {
+                                layout: layout.clone(),
+                                index: first,
+                            },
+                        ),
                         frames[first].anchor(),
                         Transform::from_translation(centre.extend(0.9)),
-                        ShapeSprite { sequence: seq.clone(), frames: frames.clone(), step: (index as usize) % seq.len(), playing: true, once: false, rest: None },
+                        ShapeSprite {
+                            sequence: seq.clone(),
+                            frames: frames.clone(),
+                            step: (index as usize) % seq.len(),
+                            playing: true,
+                            once: false,
+                            rest: None,
+                        },
                         EnergyRing { centre, index },
                     ));
                 }
                 None => {
-                    commands.spawn((Sprite::from_image(ring.0.clone()), Transform::from_translation(centre.extend(0.9)), EnergyRing { centre, index }));
+                    commands.spawn((
+                        Sprite::from_image(ring.0.clone()),
+                        Transform::from_translation(centre.extend(0.9)),
+                        EnergyRing { centre, index },
+                    ));
                 }
             }
         }
@@ -3669,7 +5652,11 @@ fn theme_name(t: Theme) -> &'static str {
 }
 
 /// The stars circle their source, one turn every `star_seconds`.
-fn drift_stars(time: Res<Time>, data: Res<GameData>, mut stars: Query<(&EnergyRing, &mut Transform)>) {
+fn drift_stars(
+    time: Res<Time>,
+    data: Res<GameData>,
+    mut stars: Query<(&EnergyRing, &mut Transform)>,
+) {
     let count = data.cfg.energy.stars.max(1) as f32;
     let radius = data.cfg.energy.range_px as f32;
     let turn = time.elapsed_secs() / data.cfg.energy.star_seconds.max(0.1) * std::f32::consts::TAU;
@@ -3703,12 +5690,34 @@ fn sync_bridges(
         // A cell that fell breaks up on its way down.
         if let Some(cell) = tile.0.filter(|c| !w.bridges.contains_key(c)) {
             let _ = cell;
-            shatter::shatter(&mut commands, &data, &mut images, &layouts, art.as_deref(), sprite, anchor, tf, 0.35, rng);
+            shatter::shatter(
+                &mut commands,
+                &data,
+                &mut images,
+                &layouts,
+                art.as_deref(),
+                sprite,
+                anchor,
+                tf,
+                0.35,
+                rng,
+            );
         }
         commands.entity(e).despawn();
     }
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
-    world::spawn_bridges(&mut commands, &data.install, &mut lib, palette, &mut images, &mut layouts, w);
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
+    world::spawn_bridges(
+        &mut commands,
+        &data.install,
+        &mut lib,
+        palette,
+        &mut images,
+        &mut layouts,
+        w,
+    );
 }
 
 /// Rebuild structure sprites whenever the simulation's structures change.
@@ -3730,7 +5739,12 @@ fn sync_structures(
     // Sprites of structures still standing with the same look stay, so a
     // turret keeps its bearing and a burning shell its flames; the rest go,
     // and structures without a sprite get one.
-    let index_of: HashMap<u32, usize> = w.structures.iter().enumerate().map(|(i, s)| (s.id, i)).collect();
+    let index_of: HashMap<u32, usize> = w
+        .structures
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.id, i))
+        .collect();
     let mut drawn: std::collections::HashSet<u32> = std::collections::HashSet::new();
     for (e, key, mut sprite) in &mut existing {
         match index_of.get(&key.id) {
@@ -3741,10 +5755,22 @@ fn sync_structures(
             _ => commands.entity(e).despawn(),
         }
     }
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     for i in 0..w.structures.len() {
         if !drawn.contains(&w.structures[i].id) {
-            world::spawn_structure(&mut commands, &data.install, &mut lib, palette, &mut images, &mut layouts, w, i);
+            world::spawn_structure(
+                &mut commands,
+                &data.install,
+                &mut lib,
+                palette,
+                &mut images,
+                &mut layouts,
+                w,
+                i,
+            );
         }
     }
 }
@@ -3752,21 +5778,38 @@ fn sync_structures(
 /// Say when a shell of the player's has waited a while for a stream
 /// that cannot reach it, once per shell, so a build that never starts
 /// is not a mystery.
-fn stalled_shells(sim: Res<Sim>, data: Res<GameData>, player: Res<Player>, mut status: ResMut<Status>, mut waiting: Local<HashMap<u32, u32>>, mut told: Local<std::collections::HashSet<u32>>, mut last_tick: Local<u64>) {
+fn stalled_shells(
+    sim: Res<Sim>,
+    data: Res<GameData>,
+    player: Res<Player>,
+    mut status: ResMut<Status>,
+    mut waiting: Local<HashMap<u32, u32>>,
+    mut told: Local<std::collections::HashSet<u32>>,
+    mut last_tick: Local<u64>,
+) {
     let w = sim.world();
     if w.tick == *last_tick {
         return;
     }
     *last_tick = w.tick;
     let grace = data.cfg.ticks(data.cfg.construction.stall_seconds);
-    let stalled: Vec<u32> = w.unreached_shells(player.id).into_iter().map(|i| w.structures[i].id).collect();
+    let stalled: Vec<u32> = w
+        .unreached_shells(player.id)
+        .into_iter()
+        .map(|i| w.structures[i].id)
+        .collect();
     waiting.retain(|id, _| stalled.contains(id));
     for id in stalled {
         let t = waiting.entry(id).or_insert(0);
         *t += 1;
         if *t == grace && told.insert(id) {
             if let Some(s) = w.structures.iter().find(|s| s.id == id) {
-                let name = data.install.type_def(&s.kind).and_then(|d| d.get_str("description")).unwrap_or(&s.kind).to_string();
+                let name = data
+                    .install
+                    .type_def(&s.kind)
+                    .and_then(|d| d.get_str("description"))
+                    .unwrap_or(&s.kind)
+                    .to_string();
                 let c = s.centre();
                 status.say(format!("{name} at {},{} waits for a stream: nothing links it to a finished Temple, Workshop or Outpost of yours", c.x, c.y));
             }
@@ -3787,7 +5830,12 @@ struct ConstructionSprite {
 struct ConstructionCache(HashMap<(String, usize, u32), Handle<Image>>);
 
 /// The pixels of one atlas frame, if the atlas is still on the CPU.
-fn frame_pixels(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, image: &Handle<Image>, atlas: &TextureAtlas) -> Option<(UVec2, Vec<u8>)> {
+fn frame_pixels(
+    images: &Assets<Image>,
+    layouts: &Assets<TextureAtlasLayout>,
+    image: &Handle<Image>,
+    atlas: &TextureAtlas,
+) -> Option<(UVec2, Vec<u8>)> {
     let img = images.get(image)?;
     let data = img.data.as_ref()?;
     let rect = layouts.get(&atlas.layout)?.textures.get(atlas.index)?;
@@ -3817,8 +5865,12 @@ fn construction_stage(size: UVec2, real: &[u8], cloud: (UVec2, &[u8]), share: f3
             }
             // A cheap hash of the 3x3 block the pixel lies in roughens the front.
             let (bx, by) = ((x / 3) as u32, (y / 3) as u32);
-            let n = (bx.wrapping_mul(0x9E37_79B1) ^ by.wrapping_mul(0x85EB_CA6B)).rotate_left(11).wrapping_mul(0x27D4_EB2F) >> 24;
-            let order = 1.0 - (x as f32 / w as f32 + y as f32 / h as f32) / 2.0 + (n as f32 / 255.0 - 0.5) * 0.25;
+            let n = (bx.wrapping_mul(0x9E37_79B1) ^ by.wrapping_mul(0x85EB_CA6B))
+                .rotate_left(11)
+                .wrapping_mul(0x27D4_EB2F)
+                >> 24;
+            let order = 1.0 - (x as f32 / w as f32 + y as f32 / h as f32) / 2.0
+                + (n as f32 / 255.0 - 0.5) * 0.25;
             if order <= share * 1.25 - 0.125 {
                 out[i..i + 4].copy_from_slice(&real[i..i + 4]);
             } else {
@@ -3846,15 +5898,28 @@ fn tint_shells(
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut cache: ResMut<ConstructionCache>,
-    mut sprites: Query<(&StructureSprite, &world::StructureKey, &mut Sprite, &Transform, &Anchor, Option<&world::StructureBase>), Without<ConstructionSprite>>,
+    mut sprites: Query<
+        (
+            &StructureSprite,
+            &world::StructureKey,
+            &mut Sprite,
+            &Transform,
+            &Anchor,
+            Option<&world::StructureBase>,
+        ),
+        Without<ConstructionSprite>,
+    >,
     shown: Query<(Entity, &ConstructionSprite)>,
 ) {
     let w = sim.world();
     let stages = data.cfg.animation.construction_stages.max(1);
     // (structure id) -> (kind, image, atlas, place, anchor), from the picture underneath if there is one.
-    let mut building: HashMap<u32, (String, Handle<Image>, TextureAtlas, Vec3, Anchor, bool)> = HashMap::new();
+    let mut building: HashMap<u32, (String, Handle<Image>, TextureAtlas, Vec3, Anchor, bool)> =
+        HashMap::new();
     for (s, key, mut sprite, tf, anchor, base) in &mut sprites {
-        let Some(st) = w.structures.get(s.0) else { continue };
+        let Some(st) = w.structures.get(s.0) else {
+            continue;
+        };
         let wanted = Color::srgba(1.0, 1.0, 1.0, if st.complete() { 1.0 } else { 0.0 });
         if sprite.color != wanted {
             sprite.color = wanted;
@@ -3862,13 +5927,30 @@ fn tint_shells(
         if st.complete() {
             continue;
         }
-        let Some(atlas) = sprite.texture_atlas.clone() else { continue };
+        let Some(atlas) = sprite.texture_atlas.clone() else {
+            continue;
+        };
         let is_base = base.is_some();
         if building.get(&key.id).is_none_or(|b| is_base && !b.5) {
-            building.insert(key.id, (key.kind.clone(), sprite.image.clone(), atlas, tf.translation, *anchor, is_base));
+            building.insert(
+                key.id,
+                (
+                    key.kind.clone(),
+                    sprite.image.clone(),
+                    atlas,
+                    tf.translation,
+                    *anchor,
+                    is_base,
+                ),
+            );
         }
     }
-    let progress: HashMap<u32, f32> = w.structures.iter().filter(|s| !s.complete()).map(|s| (s.id, s.progress())).collect();
+    let progress: HashMap<u32, f32> = w
+        .structures
+        .iter()
+        .filter(|s| !s.complete())
+        .map(|s| (s.id, s.progress()))
+        .collect();
     let mut have: HashMap<u32, u32> = HashMap::new();
     for (e, c) in &shown {
         let stage = progress.get(&c.id).map(|p| (p * stages as f32) as u32);
@@ -3881,23 +5963,57 @@ fn tint_shells(
     if building.is_empty() {
         return;
     }
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
-    let cloud = lib.get_or_load(&data.install, palette, &data.cfg.animation.construction_cloud, &mut images, &mut layouts).map(|sh| (sh.image.clone(), TextureAtlas { layout: sh.layout.clone(), index: 0 }));
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
+    let cloud = lib
+        .get_or_load(
+            &data.install,
+            palette,
+            &data.cfg.animation.construction_cloud,
+            &mut images,
+            &mut layouts,
+        )
+        .map(|sh| {
+            (
+                sh.image.clone(),
+                TextureAtlas {
+                    layout: sh.layout.clone(),
+                    index: 0,
+                },
+            )
+        });
     let cloud = cloud.and_then(|(img, atlas)| frame_pixels(&images, &layouts, &img, &atlas));
     for (id, (kind, image, atlas, at, anchor, _)) in building {
-        let Some(&p) = progress.get(&id) else { continue };
+        let Some(&p) = progress.get(&id) else {
+            continue;
+        };
         let stage = (p * stages as f32) as u32;
         if have.contains_key(&id) {
             continue;
         }
         // A type the original shows rising (the Ice Tower): its growth frame for this stage.
         if let Some(grow) = data.cfg.animation.growing.get(&kind) {
-            if let Some(shape) = lib.get_or_load(&data.install, palette, &grow.kind, &mut images, &mut layouts) {
+            if let Some(shape) = lib.get_or_load(
+                &data.install,
+                palette,
+                &grow.kind,
+                &mut images,
+                &mut layouts,
+            ) {
                 let seq = animation_sequence(&shape.labels, &grow.label);
                 if !seq.is_empty() {
-                    let frame = seq[(stage as usize * seq.len() / stages as usize).min(seq.len() - 1)];
+                    let frame =
+                        seq[(stage as usize * seq.len() / stages as usize).min(seq.len() - 1)];
                     commands.spawn((
-                        Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: frame }),
+                        Sprite::from_atlas_image(
+                            shape.image.clone(),
+                            TextureAtlas {
+                                layout: shape.layout.clone(),
+                                index: frame,
+                            },
+                        ),
                         shape.frames[frame].anchor(),
                         Transform::from_translation(at + Vec3::new(0.0, 0.0, 0.002)),
                         ConstructionSprite { id, stage },
@@ -3910,12 +6026,21 @@ fn tint_shells(
         let handle = match cache.0.get(&key) {
             Some(h) => h.clone(),
             None => {
-                let Some((size, real)) = frame_pixels(&images, &layouts, &image, &atlas) else { continue };
+                let Some((size, real)) = frame_pixels(&images, &layouts, &image, &atlas) else {
+                    continue;
+                };
                 let grey = [128u8, 128, 128, 255];
-                let cloud_ref = cloud.as_ref().map(|(s, d)| (*s, d.as_slice())).unwrap_or((UVec2::ONE, &grey[..]));
+                let cloud_ref = cloud
+                    .as_ref()
+                    .map(|(s, d)| (*s, d.as_slice()))
+                    .unwrap_or((UVec2::ONE, &grey[..]));
                 let rgba = construction_stage(size, &real, cloud_ref, stage as f32 / stages as f32);
                 let mut img = Image::new(
-                    bevy::render::render_resource::Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
+                    bevy::render::render_resource::Extent3d {
+                        width: size.x,
+                        height: size.y,
+                        depth_or_array_layers: 1,
+                    },
                     bevy::render::render_resource::TextureDimension::D2,
                     rgba,
                     bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -3927,7 +6052,12 @@ fn tint_shells(
                 h
             }
         };
-        commands.spawn((Sprite::from_image(handle), anchor, Transform::from_translation(at + Vec3::new(0.0, 0.0, 0.002)), ConstructionSprite { id, stage }));
+        commands.spawn((
+            Sprite::from_image(handle),
+            anchor,
+            Transform::from_translation(at + Vec3::new(0.0, 0.0, 0.002)),
+            ConstructionSprite { id, stage },
+        ));
     }
 }
 
@@ -3943,7 +6073,14 @@ fn sync_platforms(
     mut lib: ResMut<ShapeLibrary>,
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
-    existing: Query<(Entity, &TerrainTile, Option<&Islet>, &Sprite, &Anchor, &Transform)>,
+    existing: Query<(
+        Entity,
+        &TerrainTile,
+        Option<&Islet>,
+        &Sprite,
+        &Anchor,
+        &Transform,
+    )>,
     art: Option<Res<fire::FireArt>>,
     mode: Res<ArtMode>,
     mut rng: Local<Option<Pcg32>>,
@@ -3962,11 +6099,25 @@ fn sync_platforms(
         // The islet is gone: its picture breaks up and falls out of the sky.
         if let Some(i) = islet.filter(|i| !w.platforms.contains(i.0)) {
             let _ = i;
-            shatter::shatter(&mut commands, &data, &mut images, &layouts, art.as_deref(), sprite, anchor, tf, 1.0, rng);
+            shatter::shatter(
+                &mut commands,
+                &data,
+                &mut images,
+                &layouts,
+                art.as_deref(),
+                sprite,
+                anchor,
+                tf,
+                1.0,
+                rng,
+            );
         }
         commands.entity(e).despawn();
     }
-    let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+    let palette = data
+        .install
+        .palette(&data.palette)
+        .expect("palette checked at start-up");
     // The islet a unit made for itself is one picture with its owner's
     // emblem, over the stalag with the matching apron; whatever platform
     // ground is left over (odd footprints) is tiled as before.
@@ -3977,41 +6128,104 @@ fn sync_platforms(
         if s.foot_x != 3 || s.foot_y != 3 || !s.cells().all(|c| w.platforms.contains(c)) {
             continue;
         }
-        let frame = if s.stock > 0 || s.kind.eq_ignore_ascii_case("emptygeyser") { fr.stalag_frame } else { fr.player_frames.get(s.owner as usize % fr.player_frames.len().max(1)).copied().unwrap_or(fr.stalag_frame) };
+        let frame = if s.stock > 0 || s.kind.eq_ignore_ascii_case("emptygeyser") {
+            fr.stalag_frame
+        } else {
+            fr.player_frames
+                .get(s.owner as usize % fr.player_frames.len().max(1))
+                .copied()
+                .unwrap_or(fr.stalag_frame)
+        };
         let at = world::cell_to_world(s.cell, g);
         let mut drawn = false;
         if mode.islets && frame != fr.stalag_frame {
             // The generated islet: the owner's colour from the emblem
             // frame the original would draw, the ground of the unit's theme.
-            let colour = lib.get_or_load(&data.install, palette, &fr.platform, &mut images, &mut layouts).and_then(|top| world::frame_colour(&images, &layouts, top, frame)).unwrap_or([220, 200, 80]);
+            let colour = lib
+                .get_or_load(
+                    &data.install,
+                    palette,
+                    &fr.platform,
+                    &mut images,
+                    &mut layouts,
+                )
+                .and_then(|top| world::frame_colour(&images, &layouts, top, frame))
+                .unwrap_or([220, 200, 80]);
             let theme = s.theme;
-            let ramp = world::theme_ramp(&data.install, &mut lib, palette, &mut images, &mut layouts, theme);
-            let seed = (s.cell.x as u32).wrapping_mul(0x9E37_79B1) ^ (s.cell.y as u32).wrapping_mul(0x85EB_CA6B) ^ s.id;
-            let (top, under) = world::generated_islet(palette, ramp, theme, colour, seed, fr, g, (s.foot_x, s.foot_y));
+            let ramp = world::theme_ramp(
+                &data.install,
+                &mut lib,
+                palette,
+                &mut images,
+                &mut layouts,
+                theme,
+            );
+            let seed = (s.cell.x as u32).wrapping_mul(0x9E37_79B1)
+                ^ (s.cell.y as u32).wrapping_mul(0x85EB_CA6B)
+                ^ s.id;
+            let (top, under) = world::generated_islet(
+                palette,
+                ramp,
+                theme,
+                colour,
+                seed,
+                fr,
+                g,
+                (s.foot_x, s.foot_y),
+            );
             let (hx, hy) = s.cell.top_left_px(g);
-            let corner = Vec2::new((hx - (s.foot_x - 1) * g.cell_w) as f32, -((hy - (s.foot_y - 1) * g.cell_h) as f32));
-            for (pic, z) in [(top, world::Z_TERRAIN + 0.5), (under, world::Z_TERRAIN - 0.25)] {
-                commands.spawn((Sprite::from_image(images.add(world::picture_image(pic))), Anchor::TOP_LEFT, Transform::from_translation(corner.extend(z)), TerrainTile { platform: true }, Islet(s.cell)));
+            let corner = Vec2::new(
+                (hx - (s.foot_x - 1) * g.cell_w) as f32,
+                -((hy - (s.foot_y - 1) * g.cell_h) as f32),
+            );
+            for (pic, z) in [
+                (top, world::Z_TERRAIN + 0.5),
+                (under, world::Z_TERRAIN - 0.25),
+            ] {
+                commands.spawn((
+                    Sprite::from_image(images.add(world::picture_image(pic))),
+                    Anchor::TOP_LEFT,
+                    Transform::from_translation(corner.extend(z)),
+                    TerrainTile { platform: true },
+                    Islet(s.cell),
+                ));
             }
             for c in s.cells() {
                 rest.remove(c);
             }
             continue;
         }
-        if let Some(top) = lib.get_or_load(&data.install, palette, &fr.platform, &mut images, &mut layouts) {
+        if let Some(top) = lib.get_or_load(
+            &data.install,
+            palette,
+            &fr.platform,
+            &mut images,
+            &mut layouts,
+        ) {
             if frame < top.frames.len() {
                 let e = world::spawn_frame(&mut commands, top, frame, at, world::Z_TERRAIN + 0.5);
-                commands.entity(e).insert((TerrainTile { platform: true }, Islet(s.cell)));
+                commands
+                    .entity(e)
+                    .insert((TerrainTile { platform: true }, Islet(s.cell)));
                 drawn = true;
             }
         }
         if !drawn {
             continue;
         }
-        if let Some(under) = lib.get_or_load(&data.install, palette, &fr.stalag, &mut images, &mut layouts) {
+        if let Some(under) = lib.get_or_load(
+            &data.install,
+            palette,
+            &fr.stalag,
+            &mut images,
+            &mut layouts,
+        ) {
             if frame < under.frames.len() {
-                let e = world::spawn_frame(&mut commands, under, frame, at, world::Z_TERRAIN - 0.25);
-                commands.entity(e).insert((TerrainTile { platform: true }, Islet(s.cell)));
+                let e =
+                    world::spawn_frame(&mut commands, under, frame, at, world::Z_TERRAIN - 0.25);
+                commands
+                    .entity(e)
+                    .insert((TerrainTile { platform: true }, Islet(s.cell)));
             }
         }
         for c in s.cells() {
@@ -4019,7 +6233,19 @@ fn sync_platforms(
         }
     }
     if rest.len() > 0 {
-        world::spawn_island(&mut commands, &data.install, &mut lib, palette, &mut images, &mut layouts, &rest, Theme::Sun, true, false, &data.cfg);
+        world::spawn_island(
+            &mut commands,
+            &data.install,
+            &mut lib,
+            palette,
+            &mut images,
+            &mut layouts,
+            &rest,
+            Theme::Sun,
+            true,
+            false,
+            &data.cfg,
+        );
     }
 }
 
@@ -4031,7 +6257,9 @@ fn camera_keys(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut cameras: Query<(&mut Transform, &mut Projection), With<WorldCamera>>,
 ) {
-    let Ok((mut tf, mut proj)) = cameras.single_mut() else { return };
+    let Ok((mut tf, mut proj)) = cameras.single_mut() else {
+        return;
+    };
     let mut d = Vec2::ZERO;
     if keys.any_pressed([KeyCode::ArrowLeft]) {
         d.x -= 1.0;
@@ -4095,7 +6323,9 @@ fn animate(
         if !shape.playing {
             continue;
         }
-        let Some(atlas) = sprite.texture_atlas.as_mut() else { continue };
+        let Some(atlas) = sprite.texture_atlas.as_mut() else {
+            continue;
+        };
         if shape.once && shape.step + 1 >= shape.sequence.len() {
             shape.playing = false;
             if let Some(rest) = shape.rest.take() {
@@ -4126,7 +6356,15 @@ fn projectiles(
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut landed: ResMut<Landed>,
-    mut flying: Query<(Entity, &mut Projectile, &mut Transform, &mut Sprite, &mut Anchor, &ShapeSprite, &mut Visibility)>,
+    mut flying: Query<(
+        Entity,
+        &mut Projectile,
+        &mut Transform,
+        &mut Sprite,
+        &mut Anchor,
+        &ShapeSprite,
+        &mut Visibility,
+    )>,
     mode: Res<ArtMode>,
     fire_art: Option<Res<fire::FireArt>>,
     mut seen_tick: Local<Option<u64>>,
@@ -4136,20 +6374,43 @@ fn projectiles(
     let rules = &data.cfg.projectiles;
     if *seen_tick != Some(w.tick) {
         *seen_tick = Some(w.tick);
-        let palette = data.install.palette(&data.palette).expect("palette checked at start-up");
+        let palette = data
+            .install
+            .palette(&data.palette)
+            .expect("palette checked at start-up");
         for &(shooter, target) in &w.last_shots {
-            let Some(s) = w.structures.get(shooter) else { continue };
+            let Some(s) = w.structures.get(shooter) else {
+                continue;
+            };
             let to = match target {
-                islefall_sim::world::Target::Structure(j) => w.structures.get(j).map(|t| cell_to_world(t.centre(), g)),
+                islefall_sim::world::Target::Structure(j) => {
+                    w.structures.get(j).map(|t| cell_to_world(t.centre(), g))
+                }
                 islefall_sim::world::Target::Unit(j) => w.units.get(j).map(|u| unit_to_world(u, g)),
                 islefall_sim::world::Target::Bridge(c) => Some(cell_to_world(c, g)),
             };
             let Some(to) = to else { continue };
             let from = cell_to_world(s.centre(), g) + Vec2::new(0.0, g.cell_h as f32);
-            let missile = rules.types.get(&s.kind).cloned().unwrap_or_else(|| rules.default.clone());
-            let Some(shape) = lib.get_or_load(&data.install, palette, &missile, &mut images, &mut layouts) else { continue };
+            let missile = rules
+                .types
+                .get(&s.kind)
+                .cloned()
+                .unwrap_or_else(|| rules.default.clone());
+            let Some(shape) =
+                lib.get_or_load(&data.install, palette, &missile, &mut images, &mut layouts)
+            else {
+                continue;
+            };
             let sequence: Vec<usize> = (0..shape.labels.len())
-                .filter(|&i| !shape.flags[i].iter().any(|f| data.cfg.animation.hidden_flags.iter().any(|h| h.eq_ignore_ascii_case(f))))
+                .filter(|&i| {
+                    !shape.flags[i].iter().any(|f| {
+                        data.cfg
+                            .animation
+                            .hidden_flags
+                            .iter()
+                            .any(|h| h.eq_ignore_ascii_case(f))
+                    })
+                })
                 .collect();
             if sequence.is_empty() {
                 continue;
@@ -4158,22 +6419,55 @@ fn projectiles(
             let sequence = match rules.cardinal_frames.get(&missile) {
                 Some(&per) if per > 0 && sequence.len() >= per * rules.cardinal_order.len() => {
                     let d = to - from;
-                    let dir = if d.x.abs() >= d.y.abs() { if d.x >= 0.0 { "east" } else { "west" } } else if d.y >= 0.0 { "north" } else { "south" };
-                    let run = rules.cardinal_order.iter().position(|o| o.eq_ignore_ascii_case(dir)).unwrap_or(0);
+                    let dir = if d.x.abs() >= d.y.abs() {
+                        if d.x >= 0.0 { "east" } else { "west" }
+                    } else if d.y >= 0.0 {
+                        "north"
+                    } else {
+                        "south"
+                    };
+                    let run = rules
+                        .cardinal_order
+                        .iter()
+                        .position(|o| o.eq_ignore_ascii_case(dir))
+                        .unwrap_or(0);
                     sequence[run * per..(run + 1) * per].to_vec()
                 }
                 _ => sequence,
             };
             let bearings = sequence.len() >= rules.bearing_min_frames;
             let seconds = ((to - from).length() / rules.speed_px.max(1.0)).max(0.05);
-            debug!("tick {}: {} fires {} at {:?}", w.tick, s.kind, missile, target);
+            debug!(
+                "tick {}: {} fires {} at {:?}",
+                w.tick, s.kind, missile, target
+            );
             let first = sequence[0];
             commands.spawn((
-                Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: first }),
+                Sprite::from_atlas_image(
+                    shape.image.clone(),
+                    TextureAtlas {
+                        layout: shape.layout.clone(),
+                        index: first,
+                    },
+                ),
                 shape.frames[first].anchor(),
                 Transform::from_translation(from.extend(Z_UNIT + 2.0)),
-                ShapeSprite { sequence, frames: shape.frames.clone(), step: 0, playing: !bearings, once: false, rest: None },
-                Projectile { from, to, progress: 0.0, seconds, bearings, delay: 0.0 },
+                ShapeSprite {
+                    sequence,
+                    frames: shape.frames.clone(),
+                    step: 0,
+                    playing: !bearings,
+                    once: false,
+                    rest: None,
+                },
+                Projectile {
+                    from,
+                    to,
+                    progress: 0.0,
+                    seconds,
+                    bearings,
+                    delay: 0.0,
+                },
             ));
         }
         // Shrapnel: the shooter's missile again, small and quick, from the
@@ -4181,29 +6475,78 @@ fn projectiles(
         for &(hit, victim) in &w.last_splinters {
             let shooter = w.last_shots.iter().find_map(|&(i, t)| {
                 let landed = match t {
-                    islefall_sim::world::Target::Structure(j) => w.structures.get(j).map(|s| s.centre()),
+                    islefall_sim::world::Target::Structure(j) => {
+                        w.structures.get(j).map(|s| s.centre())
+                    }
                     islefall_sim::world::Target::Unit(j) => w.units.get(j).map(|u| u.cell()),
                     islefall_sim::world::Target::Bridge(c) => Some(c),
                 };
                 (landed == Some(hit)).then_some(i)
             });
-            let Some(s) = shooter.and_then(|i| w.structures.get(i)) else { continue };
-            let missile = rules.types.get(&s.kind).cloned().unwrap_or_else(|| rules.default.clone());
-            let Some(shape) = lib.get_or_load(&data.install, palette, &missile, &mut images, &mut layouts) else { continue };
+            let Some(s) = shooter.and_then(|i| w.structures.get(i)) else {
+                continue;
+            };
+            let missile = rules
+                .types
+                .get(&s.kind)
+                .cloned()
+                .unwrap_or_else(|| rules.default.clone());
+            let Some(shape) =
+                lib.get_or_load(&data.install, palette, &missile, &mut images, &mut layouts)
+            else {
+                continue;
+            };
             let sequence: Vec<usize> = (0..shape.labels.len())
-                .filter(|&i| !shape.flags[i].iter().any(|f| data.cfg.animation.hidden_flags.iter().any(|h| h.eq_ignore_ascii_case(f))))
+                .filter(|&i| {
+                    !shape.flags[i].iter().any(|f| {
+                        data.cfg
+                            .animation
+                            .hidden_flags
+                            .iter()
+                            .any(|h| h.eq_ignore_ascii_case(f))
+                    })
+                })
                 .collect();
-            let Some(&first) = sequence.first() else { continue };
+            let Some(&first) = sequence.first() else {
+                continue;
+            };
             let (from, to) = (cell_to_world(hit, g), cell_to_world(victim, g));
-            let flight = ((from - cell_to_world(s.centre(), g)).length() / rules.speed_px.max(1.0)).max(0.05);
+            let flight = ((from - cell_to_world(s.centre(), g)).length() / rules.speed_px.max(1.0))
+                .max(0.05);
             let seconds = ((to - from).length() / (rules.speed_px * 1.5).max(1.0)).max(0.05);
             commands.spawn((
-                Sprite { custom_size: Some(Vec2::new(shape.frames[first].size.x as f32 * 0.5, shape.frames[first].size.y as f32 * 0.5)), ..Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: first }) },
+                Sprite {
+                    custom_size: Some(Vec2::new(
+                        shape.frames[first].size.x as f32 * 0.5,
+                        shape.frames[first].size.y as f32 * 0.5,
+                    )),
+                    ..Sprite::from_atlas_image(
+                        shape.image.clone(),
+                        TextureAtlas {
+                            layout: shape.layout.clone(),
+                            index: first,
+                        },
+                    )
+                },
                 shape.frames[first].anchor(),
                 Transform::from_translation(from.extend(Z_UNIT + 2.0)),
                 Visibility::Hidden,
-                ShapeSprite { sequence: vec![first], frames: shape.frames.clone(), step: 0, playing: false, once: false, rest: None },
-                Projectile { from, to, progress: 0.0, seconds, bearings: false, delay: flight },
+                ShapeSprite {
+                    sequence: vec![first],
+                    frames: shape.frames.clone(),
+                    step: 0,
+                    playing: false,
+                    once: false,
+                    rest: None,
+                },
+                Projectile {
+                    from,
+                    to,
+                    progress: 0.0,
+                    seconds,
+                    bearings: false,
+                    delay: flight,
+                },
             ));
         }
     }
@@ -4221,7 +6564,16 @@ fn projectiles(
         if p.progress >= 1.0 {
             match (&rules_fx.impact, fire_art.as_ref().filter(|_| mode.blast)) {
                 (_, Some(art)) => art.impact(&mut commands, &data, p.to, Z_UNIT + 2.5),
-                (Some(hit), None) => spawn_effect(&mut commands, &data, &mut lib, &mut images, &mut layouts, hit, p.to, Z_UNIT + 2.5),
+                (Some(hit), None) => spawn_effect(
+                    &mut commands,
+                    &data,
+                    &mut lib,
+                    &mut images,
+                    &mut layouts,
+                    hit,
+                    p.to,
+                    Z_UNIT + 2.5,
+                ),
                 (None, None) => landed.0.push(p.to),
             }
             commands.entity(e).despawn();
@@ -4236,7 +6588,8 @@ fn projectiles(
             // Frame 0 points north; the rest turn clockwise on screen.
             let n = shape.sequence.len() as f32;
             let bearing = d.x.atan2(d.y).rem_euclid(std::f32::consts::TAU);
-            let frame = shape.sequence[((bearing / std::f32::consts::TAU * n).round() as usize) % shape.sequence.len()];
+            let frame = shape.sequence
+                [((bearing / std::f32::consts::TAU * n).round() as usize) % shape.sequence.len()];
             if let Some(atlas) = sprite.texture_atlas.as_mut() {
                 if atlas.index != frame {
                     atlas.index = frame;
@@ -4268,7 +6621,10 @@ fn burning(
     art: Option<Res<fire::FireArt>>,
     images: Res<Assets<Image>>,
     layouts: Res<Assets<TextureAtlasLayout>>,
-    pictures: Query<(&StructureSprite, &Sprite, &Anchor, &Transform), (Without<fire::Flicker>, Without<Ember>)>,
+    pictures: Query<
+        (&StructureSprite, &Sprite, &Anchor, &Transform),
+        (Without<fire::Flicker>, Without<Ember>),
+    >,
     drawn: Query<(Entity, &fire::FlameOf)>,
     mut embers: Query<(Entity, &mut Ember, &mut Transform, &mut Sprite), Without<StructureSprite>>,
     mut rng: Local<Option<Pcg32>>,
@@ -4283,7 +6639,17 @@ fn burning(
     // Drawn flames standing on the structure's picture, or the rising specks.
     let specks = match art.as_ref().filter(|_| mode.fire) {
         Some(art) => {
-            fire::flames(&mut commands, &sim, &data, art, &images, &layouts, &pictures, &drawn, &mut next);
+            fire::flames(
+                &mut commands,
+                &sim,
+                &data,
+                art,
+                &images,
+                &layouts,
+                &pictures,
+                &drawn,
+                &mut next,
+            );
             false
         }
         None => {
@@ -4298,7 +6664,13 @@ fn burning(
             continue;
         }
         let share = s.hp as f32 / s.max_hp as f32;
-        let per_cell = if share < fx.blazing_below { fx.blaze_per_cell } else if share < fx.burning_below { fx.flames_per_cell } else { continue };
+        let per_cell = if share < fx.blazing_below {
+            fx.blaze_per_cell
+        } else if share < fx.burning_below {
+            fx.flames_per_cell
+        } else {
+            continue;
+        };
         let cells = (s.foot_x * s.foot_y) as f32;
         let mut expected = per_cell * cells * dt;
         while expected > 0.0 {
@@ -4316,13 +6688,31 @@ fn burning(
             commands.spawn((
                 solid(&white, Color::srgb(1.0, 0.85, 0.3), Vec2::splat(size)),
                 Transform::from_translation(Vec3::new(x, y, Z_UNIT + 1.0)),
-                Ember { life: 0.0, seconds: fx.flame_seconds * (0.7 + next() * 0.6), rise: fx.flame_rise_px, smoke: false },
+                Ember {
+                    life: 0.0,
+                    seconds: fx.flame_seconds * (0.7 + next() * 0.6),
+                    rise: fx.flame_rise_px,
+                    smoke: false,
+                },
             ));
             if next() < fx.smoke_per_flame {
                 commands.spawn((
-                    solid(&white, Color::srgba(0.3, 0.3, 0.3, 0.5), Vec2::splat(size + 2.0)),
-                    Transform::from_translation(Vec3::new(x + next() * 4.0 - 2.0, y + 6.0, Z_UNIT + 0.9)),
-                    Ember { life: 0.0, seconds: fx.smoke_seconds * (0.7 + next() * 0.6), rise: fx.smoke_rise_px, smoke: true },
+                    solid(
+                        &white,
+                        Color::srgba(0.3, 0.3, 0.3, 0.5),
+                        Vec2::splat(size + 2.0),
+                    ),
+                    Transform::from_translation(Vec3::new(
+                        x + next() * 4.0 - 2.0,
+                        y + 6.0,
+                        Z_UNIT + 0.9,
+                    )),
+                    Ember {
+                        life: 0.0,
+                        seconds: fx.smoke_seconds * (0.7 + next() * 0.6),
+                        rise: fx.smoke_rise_px,
+                        smoke: true,
+                    },
                 ));
             }
         }
@@ -4354,14 +6744,35 @@ fn animate_structures(
     sim: Res<Sim>,
     data: Res<GameData>,
     fresh: Query<(Entity, &StructureFrames), Without<ShapeSprite>>,
-    mut turrets: Query<(&StructureSprite, &StructureFrames, &mut ShapeSprite, &mut Sprite, &mut Anchor, Option<&mut Turret>)>,
-    mut bases: Query<(&StructureSprite, &mut Sprite, &mut Anchor), (With<StructureBase>, Without<StructureFrames>)>,
+    mut turrets: Query<(
+        &StructureSprite,
+        &StructureFrames,
+        &mut ShapeSprite,
+        &mut Sprite,
+        &mut Anchor,
+        Option<&mut Turret>,
+    )>,
+    mut bases: Query<
+        (&StructureSprite, &mut Sprite, &mut Anchor),
+        (With<StructureBase>, Without<StructureFrames>),
+    >,
     mut seen_tick: Local<Option<u64>>,
 ) {
     for (e, plan) in &fresh {
-        commands.entity(e).insert(ShapeSprite { sequence: plan.sequence.clone(), frames: plan.frames.clone(), step: 0, playing: plan.sequence.len() > 1, once: false, rest: None });
+        commands.entity(e).insert(ShapeSprite {
+            sequence: plan.sequence.clone(),
+            frames: plan.frames.clone(),
+            step: 0,
+            playing: plan.sequence.len() > 1,
+            once: false,
+            rest: None,
+        });
         if !plan.ring.is_empty() {
-            let pos = plan.ring.iter().position(|&f| f == plan.sequence[0]).unwrap_or(0);
+            let pos = plan
+                .ring
+                .iter()
+                .position(|&f| f == plan.sequence[0])
+                .unwrap_or(0);
             commands.entity(e).insert(Turret { pos, goal: pos });
         }
     }
@@ -4374,11 +6785,18 @@ fn animate_structures(
     };
     let g = data.grid();
     for (s, plan, mut shape, mut sprite, mut anchor, turret) in &mut turrets {
-        let Some(st) = w.structures.get(s.0) else { continue };
+        let Some(st) = w.structures.get(s.0) else {
+            continue;
+        };
         if plan.stages > 1 && plan.sequence.len() >= plan.stages as usize {
             // A well shows the run of its remaining stock: full, then half, then low.
-            let share = if st.cost > 0 { st.stock as f32 / st.cost as f32 } else { 1.0 };
-            let stage = (((1.0 - share.clamp(0.0, 1.0)) * plan.stages as f32).floor() as usize).min(plan.stages as usize - 1);
+            let share = if st.cost > 0 {
+                st.stock as f32 / st.cost as f32
+            } else {
+                1.0
+            };
+            let stage = (((1.0 - share.clamp(0.0, 1.0)) * plan.stages as f32).floor() as usize)
+                .min(plan.stages as usize - 1);
             let run = plan.sequence.len() / plan.stages as usize;
             let frames = &plan.sequence[stage * run..(stage + 1) * run];
             if shape.sequence != frames {
@@ -4391,11 +6809,20 @@ fn animate_structures(
             continue;
         }
         let (cx, cy) = st.centre().centre_px(g);
-        let aim = st.aim.map(|a| a.centre_px(g)).map(|(ax, ay)| ((ax - cx) as f32, (ay - cy) as f32));
+        let aim = st
+            .aim
+            .map(|a| a.centre_px(g))
+            .map(|(ax, ay)| ((ax - cx) as f32, (ay - cy) as f32));
         if !plan.fire.is_empty() {
             // The arm spins a throw over the dome, then rests.
             let rest = plan.base.unwrap_or(plan.sequence[0]);
-            play_once(&mut shape, &mut sprite, &mut anchor, plan.fire.clone(), rest);
+            play_once(
+                &mut shape,
+                &mut sprite,
+                &mut anchor,
+                plan.fire.clone(),
+                rest,
+            );
         } else if let (Some(mut turret), Some((dx, dy))) = (turret, aim) {
             // Swing to the target's bearing; fire on arrival.
             let goal = nearest_bearing(&plan.ring_bearings, bearing_deg(dx, dy));
@@ -4404,7 +6831,13 @@ fn animate_structures(
                 fire_on_ring(plan, goal, &mut shape, &mut sprite, &mut anchor);
             }
         } else if let (Some((dx, dy)), false) = (aim, plan.cardinal.is_empty()) {
-            let dir = if dx.abs() >= dy.abs() { if dx >= 0.0 { "east" } else { "west" } } else if dy >= 0.0 { "south" } else { "north" };
+            let dir = if dx.abs() >= dy.abs() {
+                if dx >= 0.0 { "east" } else { "west" }
+            } else if dy >= 0.0 {
+                "south"
+            } else {
+                "north"
+            };
             if let Some(seq) = plan.cardinal.get(dir).cloned() {
                 let rest = seq[0];
                 // The picture underneath, for directions whose frames are sparks over it.
@@ -4422,7 +6855,13 @@ fn animate_structures(
 fn turn_turrets(
     viewer: Res<Viewer>,
     data: Res<GameData>,
-    mut turrets: Query<(&mut Turret, &StructureFrames, &mut ShapeSprite, &mut Sprite, &mut Anchor)>,
+    mut turrets: Query<(
+        &mut Turret,
+        &StructureFrames,
+        &mut ShapeSprite,
+        &mut Sprite,
+        &mut Anchor,
+    )>,
 ) {
     if !viewer.timer.just_finished() {
         return;
@@ -4440,7 +6879,11 @@ fn turn_turrets(
         let clockwise = (goal + n - pos) % n;
         let counter = (pos + n - goal) % n;
         let next = if clockwise <= counter {
-            if clockwise <= step { goal } else { (pos + step) % n }
+            if clockwise <= step {
+                goal
+            } else {
+                (pos + step) % n
+            }
         } else if counter <= step {
             goal
         } else {
@@ -4471,13 +6914,21 @@ fn nearest_bearing(bearings: &[f32], bearing: f32) -> usize {
         let d = (b - bearing).rem_euclid(360.0);
         d.min(360.0 - d)
     };
-    (0..bearings.len()).min_by(|&a, &b| apart(bearings[a]).total_cmp(&apart(bearings[b]))).unwrap_or(0)
+    (0..bearings.len())
+        .min_by(|&a, &b| apart(bearings[a]).total_cmp(&apart(bearings[b])))
+        .unwrap_or(0)
 }
 
 /// A turret that has arrived at ring position `at` fires: a direction
 /// group's frames play once and it rests on the position's frame; a frame
 /// between directions just shows.
-fn fire_on_ring(plan: &StructureFrames, at: usize, shape: &mut ShapeSprite, sprite: &mut Sprite, anchor: &mut Anchor) {
+fn fire_on_ring(
+    plan: &StructureFrames,
+    at: usize,
+    shape: &mut ShapeSprite,
+    sprite: &mut Sprite,
+    anchor: &mut Anchor,
+) {
     let frame = plan.ring[at];
     match plan.cardinal.values().find(|seq| seq.contains(&frame)) {
         Some(seq) => play_once(shape, sprite, anchor, seq.clone(), frame),
@@ -4493,7 +6944,13 @@ fn fire_on_ring(plan: &StructureFrames, at: usize, shape: &mut ShapeSprite, spri
 }
 
 /// Play `seq` through once from its first frame, then show `rest`.
-fn play_once(shape: &mut ShapeSprite, sprite: &mut Sprite, anchor: &mut Anchor, seq: Vec<usize>, rest: usize) {
+fn play_once(
+    shape: &mut ShapeSprite,
+    sprite: &mut Sprite,
+    anchor: &mut Anchor,
+    seq: Vec<usize>,
+    rest: usize,
+) {
     let first = seq[0];
     shape.sequence = seq;
     shape.step = 0;
@@ -4511,7 +6968,12 @@ fn show_frame(sprite: &mut Sprite, anchor: &mut Anchor, frames: &[FrameInfo], fr
 }
 
 /// F5 saves the world as a snapshot, F9 restores it.
-fn save_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<GameData>, mut status: ResMut<Status>) {
+fn save_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut sim: ResMut<Sim>,
+    data: Res<GameData>,
+    mut status: ResMut<Status>,
+) {
     let path = data.data_dir.join(&data.cfg.controls.save_file);
     if keys.just_pressed(KeyCode::F5) {
         let Some(w) = sim.world.as_ref() else { return };
@@ -4520,7 +6982,10 @@ fn save_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Ga
             Err(e) => status.say(format!("cannot save to {}: {e}", path.display())),
         }
     } else if keys.just_pressed(KeyCode::F9) {
-        match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|b| World::restore(&b)) {
+        match std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| World::restore(&b))
+        {
             Ok(w) => {
                 status.say(format!("loaded tick {} from {}", w.tick, path.display()));
                 sim.world = Some(w);
@@ -4531,12 +6996,18 @@ fn save_keys(keys: Res<ButtonInput<KeyCode>>, mut sim: ResMut<Sim>, data: Res<Ga
     }
 }
 
-fn common_keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut viewer: ResMut<Viewer>) {
+fn common_keys(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut viewer: ResMut<Viewer>,
+) {
     if keys.just_pressed(KeyCode::Space) {
         viewer.paused = !viewer.paused;
     }
     if keys.just_pressed(KeyCode::KeyP) {
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk("islefall.png"));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("islefall.png"));
     }
 }
 
@@ -4561,14 +7032,30 @@ fn viewer_keys(
         viewer.animation = 0;
         changed = true;
     } else if keys.just_pressed(KeyCode::Period) || keys.just_pressed(KeyCode::Comma) {
-        let count = data.install.type_def(SHAPE_ORDER[viewer.type_index]).map(|d| d.animations().len()).unwrap_or(1).max(1);
-        viewer.animation = if keys.just_pressed(KeyCode::Period) { (viewer.animation + 1) % count } else { (viewer.animation + count - 1) % count };
+        let count = data
+            .install
+            .type_def(SHAPE_ORDER[viewer.type_index])
+            .map(|d| d.animations().len())
+            .unwrap_or(1)
+            .max(1);
+        viewer.animation = if keys.just_pressed(KeyCode::Period) {
+            (viewer.animation + 1) % count
+        } else {
+            (viewer.animation + count - 1) % count
+        };
         changed = true;
     }
     if changed {
         for e in &existing {
             commands.entity(e).despawn();
         }
-        spawn_viewer_shape(&mut commands, &data, &viewer, &mut lib, &mut images, &mut layouts);
+        spawn_viewer_shape(
+            &mut commands,
+            &data,
+            &viewer,
+            &mut lib,
+            &mut images,
+            &mut layouts,
+        );
     }
 }

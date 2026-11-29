@@ -80,7 +80,9 @@ impl ShapeLibrary {
         layouts: &mut Assets<TextureAtlasLayout>,
     ) -> Option<&LoadedShape> {
         if !self.shapes.contains_key(stem) {
-            let loaded = self.load_sheet(stem, images, layouts).or_else(|| Self::load_cache(install, palette, stem, images, layouts))?;
+            let loaded = self
+                .load_sheet(stem, images, layouts)
+                .or_else(|| Self::load_cache(install, palette, stem, images, layouts))?;
             self.shapes.insert(stem.to_string(), loaded);
         }
         self.shapes.get(stem)
@@ -91,7 +93,12 @@ impl ShapeLibrary {
         self.shapes.get(stem).map(|s| s.labels.as_slice())
     }
 
-    fn load_sheet(&self, stem: &str, images: &mut Assets<Image>, layouts: &mut Assets<TextureAtlasLayout>) -> Option<LoadedShape> {
+    fn load_sheet(
+        &self,
+        stem: &str,
+        images: &mut Assets<Image>,
+        layouts: &mut Assets<TextureAtlasLayout>,
+    ) -> Option<LoadedShape> {
         let dir = self.sheets.as_ref()?;
         let index = dir.join(format!("{stem}.toml"));
         if !index.is_file() {
@@ -129,19 +136,40 @@ impl ShapeLibrary {
         })
     }
 
-    fn load_cache(install: &Installation, palette: &Palette, stem: &str, images: &mut Assets<Image>, layouts: &mut Assets<TextureAtlasLayout>) -> Option<LoadedShape> {
+    fn load_cache(
+        install: &Installation,
+        palette: &Palette,
+        stem: &str,
+        images: &mut Assets<Image>,
+        layouts: &mut Assets<TextureAtlasLayout>,
+    ) -> Option<LoadedShape> {
         let records = install.shape_records(stem)?;
         let main = sprites::build_atlas(&install.shapes, palette, &records.images).ok()?;
         let shadow = if records.shadows.is_empty() {
             None
         } else {
-            sprites::build_atlas(&install.shapes, palette, &records.shadows).ok().map(|a| (images.add(a.image), layouts.add(a.layout), a.frames))
+            sprites::build_atlas(&install.shapes, palette, &records.shadows)
+                .ok()
+                .map(|a| (images.add(a.image), layouts.add(a.layout), a.frames))
         };
-        let mut labels: Vec<String> = install.type_def(stem).map(|d| d.frames.iter().map(|f| f.animation.clone()).collect()).unwrap_or_default();
+        let mut labels: Vec<String> = install
+            .type_def(stem)
+            .map(|d| d.frames.iter().map(|f| f.animation.clone()).collect())
+            .unwrap_or_default();
         labels.resize(main.frames.len(), "A".to_string());
-        let mut flags: Vec<Vec<String>> = install.type_def(stem).map(|d| d.frames.iter().map(|f| f.flags.clone()).collect()).unwrap_or_default();
+        let mut flags: Vec<Vec<String>> = install
+            .type_def(stem)
+            .map(|d| d.frames.iter().map(|f| f.flags.clone()).collect())
+            .unwrap_or_default();
         flags.resize(main.frames.len(), Vec::new());
-        Some(LoadedShape { image: images.add(main.image), layout: layouts.add(main.layout), frames: main.frames, shadow, labels, flags })
+        Some(LoadedShape {
+            image: images.add(main.image),
+            layout: layouts.add(main.layout),
+            frames: main.frames,
+            shadow,
+            labels,
+            flags,
+        })
     }
 }
 
@@ -152,10 +180,22 @@ pub fn cell_to_world(cell: Cell, g: &Grid) -> Vec2 {
 }
 
 /// Spawn one static frame of a loaded shape with its hotspot at `pos`.
-pub fn spawn_frame(commands: &mut Commands, shape: &LoadedShape, frame: usize, pos: Vec2, z: f32) -> Entity {
+pub fn spawn_frame(
+    commands: &mut Commands,
+    shape: &LoadedShape,
+    frame: usize,
+    pos: Vec2,
+    z: f32,
+) -> Entity {
     commands
         .spawn((
-            Sprite::from_atlas_image(shape.image.clone(), TextureAtlas { layout: shape.layout.clone(), index: frame }),
+            Sprite::from_atlas_image(
+                shape.image.clone(),
+                TextureAtlas {
+                    layout: shape.layout.clone(),
+                    index: frame,
+                },
+            ),
             shape.frames[frame].anchor(),
             Transform::from_translation(pos.extend(z)),
         ))
@@ -184,17 +224,36 @@ pub fn spawn_island(
     cfg: &Config,
 ) {
     let world_grid = cfg.grid.clone();
-    let Some(isle_def) = install.type_def("isle") else { return };
+    let Some(isle_def) = install.type_def("isle") else {
+        return;
+    };
     let mut by_piece = HashMap::new();
-    let core = if platform { Vec::new() } else { isle::core_frames(isle_def, theme) };
-    let Some(shape) = lib.get_or_load(install, palette, "isle", images, layouts) else { return };
+    let core = if platform {
+        Vec::new()
+    } else {
+        isle::core_frames(isle_def, theme)
+    };
+    let Some(shape) = lib.get_or_load(install, palette, "isle", images, layouts) else {
+        return;
+    };
     // Generated ground takes the place of the filled tiles, in the colours
     // of this theme's own filled tiles, read from the atlas.
-    let ground_ramp = if cfg.fringe.generated_ground && !platform { tile_ramp(images, layouts, shape, &isle::frames(isle_def, theme, isle::Piece::Filled)) } else { Vec::new() };
+    let ground_ramp = if cfg.fringe.generated_ground && !platform {
+        tile_ramp(
+            images,
+            layouts,
+            shape,
+            &isle::frames(isle_def, theme, isle::Piece::Filled),
+        )
+    } else {
+        Vec::new()
+    };
     let mut ground_cells: Vec<Cell> = Vec::new();
     let mut pieces = Vec::new();
     for cell in island.cells() {
-        let Some(piece) = island.piece_at(cell) else { continue };
+        let Some(piece) = island.piece_at(cell) else {
+            continue;
+        };
         pieces.push((cell, piece));
         if !ground_ramp.is_empty() && piece == isle::Piece::Filled {
             ground_cells.push(cell);
@@ -202,8 +261,17 @@ pub fn spawn_island(
         }
         // Well inside the island the ground is the scrambler's core pieces.
         let depth = cfg.fringe.core_depth;
-        let inland = depth > 0 && piece == isle::Piece::Filled && (-depth..=depth).all(|dy| (-depth..=depth).all(|dx| island.contains(cell.offset(dx, dy))));
-        let frames = if inland && !core.is_empty() { &core } else { &*by_piece.entry(piece).or_insert_with(|| isle::frames(isle_def, theme, piece)) };
+        let inland = depth > 0
+            && piece == isle::Piece::Filled
+            && (-depth..=depth)
+                .all(|dy| (-depth..=depth).all(|dx| island.contains(cell.offset(dx, dy))));
+        let frames = if inland && !core.is_empty() {
+            &core
+        } else {
+            &*by_piece
+                .entry(piece)
+                .or_insert_with(|| isle::frames(isle_def, theme, piece))
+        };
         if frames.is_empty() {
             continue;
         }
@@ -211,26 +279,54 @@ pub fn spawn_island(
         let frame = if inland && !core.is_empty() && columns > 0 {
             // The core pieces in order: the tile of this cell's place in the big picture.
             let rows = (core.len() as i32 / columns).max(1);
-            frames[((cell.y.rem_euclid(rows) * columns + cell.x.rem_euclid(columns)) as usize).min(frames.len() - 1)]
+            frames[((cell.y.rem_euclid(rows) * columns + cell.x.rem_euclid(columns)) as usize)
+                .min(frames.len() - 1)]
         } else {
             frames[variation(cell, frames.len())]
         };
-        let e = spawn_frame(commands, shape, frame, cell_to_world(cell, &world_grid), Z_TERRAIN + if platform { 0.5 } else { 0.0 });
+        let e = spawn_frame(
+            commands,
+            shape,
+            frame,
+            cell_to_world(cell, &world_grid),
+            Z_TERRAIN + if platform { 0.5 } else { 0.0 },
+        );
         commands.entity(e).insert(TerrainTile { platform });
     }
     if !ground_cells.is_empty() {
-        generated_ground(commands, images, palette, &ground_cells, ground_ramp, theme, &cfg.fringe, &world_grid);
+        generated_ground(
+            commands,
+            images,
+            palette,
+            &ground_cells,
+            ground_ramp,
+            theme,
+            &cfg.fringe,
+            &world_grid,
+        );
     }
     // The underside, behind the ground: one rock under a three-by-three
     // island, stalactites under a bigger island's bottom rim.
     let fr = &cfg.fringe;
     let z = Z_TERRAIN - 0.5 + if platform { 0.25 } else { 0.0 };
-    let (min_x, min_y) = (island.cells().map(|c| c.x).min().unwrap_or(0), island.cells().map(|c| c.y).min().unwrap_or(0));
-    let (max_x, max_y) = (island.cells().map(|c| c.x).max().unwrap_or(0), island.cells().map(|c| c.y).max().unwrap_or(0));
+    let (min_x, min_y) = (
+        island.cells().map(|c| c.x).min().unwrap_or(0),
+        island.cells().map(|c| c.y).min().unwrap_or(0),
+    );
+    let (max_x, max_y) = (
+        island.cells().map(|c| c.x).max().unwrap_or(0),
+        island.cells().map(|c| c.y).max().unwrap_or(0),
+    );
     if island.len() == 9 && max_x - min_x == 2 && max_y - min_y == 2 {
         if let Some(stalag) = lib.get_or_load(install, palette, &fr.stalag, images, layouts) {
             if fr.stalag_frame < stalag.frames.len() {
-                let e = spawn_frame(commands, stalag, fr.stalag_frame, cell_to_world(Cell::new(max_x, max_y), &world_grid), z);
+                let e = spawn_frame(
+                    commands,
+                    stalag,
+                    fr.stalag_frame,
+                    cell_to_world(Cell::new(max_x, max_y), &world_grid),
+                    z,
+                );
                 commands.entity(e).insert(TerrainTile { platform });
             }
         }
@@ -240,24 +336,47 @@ pub fn spawn_island(
         generated_undersides(commands, images, palette, &pieces, fr, lit, &world_grid, z);
         return;
     }
-    let Some(fringe) = lib.get_or_load(install, palette, &fr.kind, images, layouts) else { return };
+    let Some(fringe) = lib.get_or_load(install, palette, &fr.kind, images, layouts) else {
+        return;
+    };
     // Per label: the plain rock, and the dwellings as the island's state wants them.
     let mut by_label: HashMap<&str, (Vec<usize>, Vec<usize>)> = HashMap::new();
     let dwelling_flag = if lit { &fr.lit_flag } else { &fr.unlit_flag };
     for (cell, piece) in pieces {
-        let Some(label) = fr.pieces.get(piece.label()) else { continue };
+        let Some(label) = fr.pieces.get(piece.label()) else {
+            continue;
+        };
         let (plain, dwellings) = by_label.entry(label.as_str()).or_insert_with(|| {
-            let of = |want: &dyn Fn(&[String]) -> bool| (0..fringe.labels.len()).filter(|&i| fringe.labels[i].eq_ignore_ascii_case(label) && want(&fringe.flags[i])).collect::<Vec<usize>>();
-            (of(&|f: &[String]| f.is_empty()), of(&|f: &[String]| f.iter().any(|x| x.eq_ignore_ascii_case(dwelling_flag))))
+            let of = |want: &dyn Fn(&[String]) -> bool| {
+                (0..fringe.labels.len())
+                    .filter(|&i| {
+                        fringe.labels[i].eq_ignore_ascii_case(label) && want(&fringe.flags[i])
+                    })
+                    .collect::<Vec<usize>>()
+            };
+            (
+                of(&|f: &[String]| f.is_empty()),
+                of(&|f: &[String]| f.iter().any(|x| x.eq_ignore_ascii_case(dwelling_flag))),
+            )
         });
         // A steady share of the wall pieces, the same ones every time, are lived in.
         let roll = (variation(cell.offset(7, 13), 1000) as f32) / 1000.0;
-        let frames = if !platform && !dwellings.is_empty() && roll < fr.dwelling_share { &*dwellings } else { &*plain };
+        let frames = if !platform && !dwellings.is_empty() && roll < fr.dwelling_share {
+            &*dwellings
+        } else {
+            &*plain
+        };
         if frames.is_empty() {
             continue;
         }
         let frame = frames[variation(cell, frames.len())];
-        let e = spawn_frame(commands, fringe, frame, cell_to_world(cell.offset(0, fr.hang), &world_grid), z);
+        let e = spawn_frame(
+            commands,
+            fringe,
+            frame,
+            cell_to_world(cell.offset(0, fr.hang), &world_grid),
+            z,
+        );
         commands.entity(e).insert(TerrainTile { platform });
     }
 }
@@ -265,14 +384,25 @@ pub fn spawn_island(
 /// The colours a set of atlas frames is painted in, darkest first: every
 /// colour that covers a fair share of their pixels. Generated ground uses
 /// the ramp of the tiles it replaces, so it matches the rims beside it.
-fn tile_ramp(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, shape: &LoadedShape, frames: &[usize]) -> Vec<[u8; 3]> {
-    let (Some(img), Some(layout)) = (images.get(&shape.image), layouts.get(&shape.layout)) else { return Vec::new() };
-    let Some(data) = img.data.as_ref() else { return Vec::new() };
+fn tile_ramp(
+    images: &Assets<Image>,
+    layouts: &Assets<TextureAtlasLayout>,
+    shape: &LoadedShape,
+    frames: &[usize],
+) -> Vec<[u8; 3]> {
+    let (Some(img), Some(layout)) = (images.get(&shape.image), layouts.get(&shape.layout)) else {
+        return Vec::new();
+    };
+    let Some(data) = img.data.as_ref() else {
+        return Vec::new();
+    };
     let stride = img.width() as usize * 4;
     let mut counts: HashMap<[u8; 3], u32> = HashMap::new();
     let mut total = 0u32;
     for &f in frames {
-        let Some(rect) = layout.textures.get(f) else { continue };
+        let Some(rect) = layout.textures.get(f) else {
+            continue;
+        };
         for y in rect.min.y..rect.max.y {
             for x in rect.min.x..rect.max.x {
                 let i = y as usize * stride + x as usize * 4;
@@ -287,7 +417,10 @@ fn tile_ramp(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, shape
     // generator spreads brightness evenly over the ramp, so the ground
     // keeps the tiles' own mix (the green flecks in wind-blown ground,
     // say) and the drifts only tilt it.
-    let mut used: Vec<([u8; 3], u32)> = counts.into_iter().filter(|(_, n)| *n * 200 >= total.max(1)).collect();
+    let mut used: Vec<([u8; 3], u32)> = counts
+        .into_iter()
+        .filter(|(_, n)| *n * 200 >= total.max(1))
+        .collect();
     used.sort_by_key(|(c, _)| c[0] as u32 * 30 + c[1] as u32 * 59 + c[2] as u32 * 11);
     let kept: u32 = used.iter().map(|(_, n)| *n).sum();
     let mut ramp = Vec::new();
@@ -300,28 +433,63 @@ fn tile_ramp(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, shape
 
 /// One picture of ground over an island's filled cells.
 #[allow(clippy::too_many_arguments)]
-fn generated_ground(commands: &mut Commands, images: &mut Assets<Image>, palette: &Palette, cells: &[Cell], ramp: Vec<[u8; 3]>, theme: Theme, fr: &islefall_sim::config::FringeRules, g: &Grid) {
+fn generated_ground(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    palette: &Palette,
+    cells: &[Cell],
+    ramp: Vec<[u8; 3]>,
+    theme: Theme,
+    fr: &islefall_sim::config::FringeRules,
+    g: &Grid,
+) {
     let name = match theme {
         Theme::Sun => "sun",
         Theme::Thunder => "thunder",
         Theme::Wind => "wind",
         Theme::Rain => "rain",
     };
-    let (min_x, min_y) = (cells.iter().map(|c| c.x).min().unwrap_or(0), cells.iter().map(|c| c.y).min().unwrap_or(0));
-    let (max_x, max_y) = (cells.iter().map(|c| c.x).max().unwrap_or(0), cells.iter().map(|c| c.y).max().unwrap_or(0));
+    let (min_x, min_y) = (
+        cells.iter().map(|c| c.x).min().unwrap_or(0),
+        cells.iter().map(|c| c.y).min().unwrap_or(0),
+    );
+    let (max_x, max_y) = (
+        cells.iter().map(|c| c.x).max().unwrap_or(0),
+        cells.iter().map(|c| c.y).max().unwrap_or(0),
+    );
     let set: std::collections::HashSet<(i32, i32)> = cells.iter().map(|c| (c.x, c.y)).collect();
     let (cw, ch) = (g.cell_w as u32, g.cell_h as u32);
     let ground = ground_generator(palette, ramp, name, fr, g);
-    let seed = (min_x as u32).wrapping_mul(0x9E37_79B1) ^ (min_y as u32).wrapping_mul(0x85EB_CA6B) ^ 0x6d2b;
-    let pic = ground.surface((max_x - min_x + 1) as u32 * cw, (max_y - min_y + 1) as u32 * ch, seed, |x, y| set.contains(&(min_x + (x / cw) as i32, min_y + (y / ch) as i32)));
-    let at = Vec3::new((min_x * g.cell_w) as f32, -((min_y * g.cell_h) as f32), Z_TERRAIN);
-    commands.spawn((Sprite::from_image(images.add(picture_image(pic))), bevy::sprite::Anchor::TOP_LEFT, Transform::from_translation(at), TerrainTile { platform: false }));
+    let seed = (min_x as u32).wrapping_mul(0x9E37_79B1)
+        ^ (min_y as u32).wrapping_mul(0x85EB_CA6B)
+        ^ 0x6d2b;
+    let pic = ground.surface(
+        (max_x - min_x + 1) as u32 * cw,
+        (max_y - min_y + 1) as u32 * ch,
+        seed,
+        |x, y| set.contains(&(min_x + (x / cw) as i32, min_y + (y / ch) as i32)),
+    );
+    let at = Vec3::new(
+        (min_x * g.cell_w) as f32,
+        -((min_y * g.cell_h) as f32),
+        Z_TERRAIN,
+    );
+    commands.spawn((
+        Sprite::from_image(images.add(picture_image(pic))),
+        bevy::sprite::Anchor::TOP_LEFT,
+        Transform::from_translation(at),
+        TerrainTile { platform: false },
+    ));
 }
 
 /// A generated picture as a texture, pixel for pixel.
 pub fn picture_image(pic: islefall_art::Picture) -> Image {
     let mut image = Image::new(
-        bevy::render::render_resource::Extent3d { width: pic.width, height: pic.height, depth_or_array_layers: 1 },
+        bevy::render::render_resource::Extent3d {
+            width: pic.width,
+            height: pic.height,
+            depth_or_array_layers: 1,
+        },
         bevy::render::render_resource::TextureDimension::D2,
         pic.rgba,
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
@@ -342,8 +510,19 @@ pub fn theme_name(theme: Theme) -> &'static str {
 }
 
 /// The ground generator of a theme, with the given ramp.
-pub fn ground_generator(palette: &Palette, ramp: Vec<[u8; 3]>, theme: &str, fr: &islefall_sim::config::FringeRules, g: &Grid) -> islefall_art::ground::Ground {
-    let rules = fr.ground.get(theme).or_else(|| fr.ground.get("default")).cloned().unwrap_or_default();
+pub fn ground_generator(
+    palette: &Palette,
+    ramp: Vec<[u8; 3]>,
+    theme: &str,
+    fr: &islefall_sim::config::FringeRules,
+    g: &Grid,
+) -> islefall_art::ground::Ground {
+    let rules = fr
+        .ground
+        .get(theme)
+        .or_else(|| fr.ground.get("default"))
+        .cloned()
+        .unwrap_or_default();
     let (cw, ch) = (g.cell_w as u32, g.cell_h as u32);
     islefall_art::ground::Ground {
         ramp,
@@ -356,23 +535,59 @@ pub fn ground_generator(palette: &Palette, ramp: Vec<[u8; 3]>, theme: &str, fr: 
         clump_spacing: rules.clump_spacing,
         clump_density: rules.clump_density,
         clump_strength: rules.clump_strength,
-        accents: rules.accents.iter().map(|a| islefall_art::ground::Accent { ramp: a.ramp.iter().map(|c| snap(palette, *c)).collect(), scale: a.scale, coverage: a.coverage }).collect(),
-        specks: rules.specks.iter().map(|s| islefall_art::ground::Speck { colour: snap(palette, s.colour), per_1000px: s.per_1000px }).collect(),
+        accents: rules
+            .accents
+            .iter()
+            .map(|a| islefall_art::ground::Accent {
+                ramp: a.ramp.iter().map(|c| snap(palette, *c)).collect(),
+                scale: a.scale,
+                coverage: a.coverage,
+            })
+            .collect(),
+        specks: rules
+            .specks
+            .iter()
+            .map(|s| islefall_art::ground::Speck {
+                colour: snap(palette, s.colour),
+                per_1000px: s.per_1000px,
+            })
+            .collect(),
         crack_spacing: rules.crack_spacing,
         crack_colour: snap(palette, rules.crack_colour),
     }
 }
 
 /// The ramp of a theme's filled tiles, read from the atlas.
-pub fn theme_ramp(install: &Installation, lib: &mut ShapeLibrary, palette: &Palette, images: &mut Assets<Image>, layouts: &mut Assets<TextureAtlasLayout>, theme: Theme) -> Vec<[u8; 3]> {
-    let Some(isle_def) = install.type_def("isle") else { return Vec::new() };
-    let Some(shape) = lib.get_or_load(install, palette, "isle", images, layouts) else { return Vec::new() };
-    tile_ramp(images, layouts, shape, &isle::frames(isle_def, theme, isle::Piece::Filled))
+pub fn theme_ramp(
+    install: &Installation,
+    lib: &mut ShapeLibrary,
+    palette: &Palette,
+    images: &mut Assets<Image>,
+    layouts: &mut Assets<TextureAtlasLayout>,
+    theme: Theme,
+) -> Vec<[u8; 3]> {
+    let Some(isle_def) = install.type_def("isle") else {
+        return Vec::new();
+    };
+    let Some(shape) = lib.get_or_load(install, palette, "isle", images, layouts) else {
+        return Vec::new();
+    };
+    tile_ramp(
+        images,
+        layouts,
+        shape,
+        &isle::frames(isle_def, theme, isle::Piece::Filled),
+    )
 }
 
 /// The most common strong colour of an atlas frame: a player's colour,
 /// read from the emblem drawn in it.
-pub fn frame_colour(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, shape: &LoadedShape, frame: usize) -> Option<[u8; 3]> {
+pub fn frame_colour(
+    images: &Assets<Image>,
+    layouts: &Assets<TextureAtlasLayout>,
+    shape: &LoadedShape,
+    frame: usize,
+) -> Option<[u8; 3]> {
     let (img, layout) = (images.get(&shape.image)?, layouts.get(&shape.layout)?);
     let data = img.data.as_ref()?;
     let rect = layout.textures.get(frame)?;
@@ -394,9 +609,27 @@ pub fn frame_colour(images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>
 /// The two pictures of a generated islet for the owner's colour and the
 /// theme: the top, and the rock under it starting at the top's bottom row.
 #[allow(clippy::too_many_arguments)]
-pub fn generated_islet(palette: &Palette, ramp: Vec<[u8; 3]>, theme: Theme, colour: [u8; 3], seed: u32, fr: &islefall_sim::config::FringeRules, g: &Grid, foot: (i32, i32)) -> (islefall_art::Picture, islefall_art::Picture) {
+pub fn generated_islet(
+    palette: &Palette,
+    ramp: Vec<[u8; 3]>,
+    theme: Theme,
+    colour: [u8; 3],
+    seed: u32,
+    fr: &islefall_sim::config::FringeRules,
+    g: &Grid,
+    foot: (i32, i32),
+) -> (islefall_art::Picture, islefall_art::Picture) {
     let r = &fr.rock;
-    let shade = |c: [u8; 3], k: f32| snap(palette, [(c[0] as f32 * k).min(255.0) as u8, (c[1] as f32 * k).min(255.0) as u8, (c[2] as f32 * k).min(255.0) as u8]);
+    let shade = |c: [u8; 3], k: f32| {
+        snap(
+            palette,
+            [
+                (c[0] as f32 * k).min(255.0) as u8,
+                (c[1] as f32 * k).min(255.0) as u8,
+                (c[2] as f32 * k).min(255.0) as u8,
+            ],
+        )
+    };
     let islet = islefall_art::islet::Islet {
         ground: ground_generator(palette, ramp, theme_name(theme), fr, g),
         rock: islefall_art::rock::Rock {
@@ -423,8 +656,17 @@ pub fn generated_islet(palette: &Palette, ramp: Vec<[u8; 3]>, theme: Theme, colo
 
 /// The palette's nearest colour, so generated art sits beside the sprites.
 pub fn snap(palette: &Palette, rgb: [u8; 3]) -> [u8; 3] {
-    let far = |c: &[u8; 3]| (0..3).map(|k| (c[k] as i32 - rgb[k] as i32).pow(2)).sum::<i32>();
-    palette.colors.iter().min_by_key(|c| far(c)).copied().unwrap_or(rgb)
+    let far = |c: &[u8; 3]| {
+        (0..3)
+            .map(|k| (c[k] as i32 - rgb[k] as i32).pow(2))
+            .sum::<i32>()
+    };
+    palette
+        .colors
+        .iter()
+        .min_by_key(|c| far(c))
+        .copied()
+        .unwrap_or(rgb)
 }
 
 /// Undersides from the rock generator: one strip of rock under every run
@@ -440,12 +682,19 @@ fn generated_undersides(
     g: &Grid,
     z: f32,
 ) {
-    let mut bottom: Vec<Cell> = pieces.iter().filter(|(_, p)| fr.pieces.contains_key(p.label())).map(|(c, _)| *c).collect();
+    let mut bottom: Vec<Cell> = pieces
+        .iter()
+        .filter(|(_, p)| fr.pieces.contains_key(p.label()))
+        .map(|(c, _)| *c)
+        .collect();
     bottom.sort_by_key(|c| (c.y, c.x));
     let mut k = 0;
     while k < bottom.len() {
         let mut end = k;
-        while end + 1 < bottom.len() && bottom[end + 1].y == bottom[k].y && bottom[end + 1].x == bottom[end].x + 1 {
+        while end + 1 < bottom.len()
+            && bottom[end + 1].y == bottom[k].y
+            && bottom[end + 1].x == bottom[end].x + 1
+        {
             end += 1;
         }
         let (first, cells) = (bottom[k], (end - k + 1) as u32);
@@ -465,18 +714,32 @@ fn generated_undersides(
             lit,
             pane: snap(palette, r.pane),
         };
-        let seed = (first.x as u32).wrapping_mul(0x9E37_79B1) ^ (first.y as u32).wrapping_mul(0x85EB_CA6B);
+        let seed =
+            (first.x as u32).wrapping_mul(0x9E37_79B1) ^ (first.y as u32).wrapping_mul(0x85EB_CA6B);
         let pic = rock.underside(cells * g.cell_w as u32, seed);
         let mut image = Image::new(
-            bevy::render::render_resource::Extent3d { width: pic.width, height: pic.height, depth_or_array_layers: 1 },
+            bevy::render::render_resource::Extent3d {
+                width: pic.width,
+                height: pic.height,
+                depth_or_array_layers: 1,
+            },
             bevy::render::render_resource::TextureDimension::D2,
             pic.rgba,
             bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
             bevy::asset::RenderAssetUsages::RENDER_WORLD,
         );
         image.sampler = bevy::image::ImageSampler::nearest();
-        let at = Vec3::new((first.x * g.cell_w) as f32, -(((first.y + 1) * g.cell_h) as f32), z);
-        commands.spawn((Sprite::from_image(images.add(image)), bevy::sprite::Anchor::TOP_LEFT, Transform::from_translation(at), TerrainTile { platform: false }));
+        let at = Vec3::new(
+            (first.x * g.cell_w) as f32,
+            -(((first.y + 1) * g.cell_h) as f32),
+            z,
+        );
+        commands.spawn((
+            Sprite::from_image(images.add(image)),
+            bevy::sprite::Anchor::TOP_LEFT,
+            Transform::from_translation(at),
+            TerrainTile { platform: false },
+        ));
     }
 }
 
@@ -491,7 +754,11 @@ pub struct StructureKey {
 
 impl StructureKey {
     pub fn of(st: &islefall_sim::structure::Structure) -> Self {
-        StructureKey { id: st.id, kind: st.kind.clone(), level: st.level }
+        StructureKey {
+            id: st.id,
+            kind: st.kind.clone(),
+            level: st.level,
+        }
     }
 }
 
@@ -514,40 +781,92 @@ pub fn spawn_structure(
     if st.blocks_bridges {
         let g = &world.cfg.grid;
         let cell = st.cell;
-        let piece = world.islands.iter().find_map(|isl| isl.piece_at(cell)).unwrap_or(islefall_data::isle::Piece::Filled);
+        let piece = world
+            .islands
+            .iter()
+            .find_map(|isl| isl.piece_at(cell))
+            .unwrap_or(islefall_data::isle::Piece::Filled);
         let theme = world.island_theme_at(cell);
-        let frames = install.type_def(&st.kind).map(|d| isle::frames(d, theme, piece)).unwrap_or_default();
-        let Some(shape) = lib.get_or_load(install, palette, &st.kind, images, layouts) else { return };
-        if let Some(&frame) = frames.get(variation(cell, frames.len().max(1))).filter(|&&f| f < shape.frames.len()) {
-            let mut plan = structure_frames(shape, &world.cfg.animation, &[], cell, &st.kind, st.variant, st.level, "sun");
+        let frames = install
+            .type_def(&st.kind)
+            .map(|d| isle::frames(d, theme, piece))
+            .unwrap_or_default();
+        let Some(shape) = lib.get_or_load(install, palette, &st.kind, images, layouts) else {
+            return;
+        };
+        if let Some(&frame) = frames
+            .get(variation(cell, frames.len().max(1)))
+            .filter(|&&f| f < shape.frames.len())
+        {
+            let mut plan = structure_frames(
+                shape,
+                &world.cfg.animation,
+                &[],
+                cell,
+                &st.kind,
+                st.variant,
+                st.level,
+                "sun",
+            );
             plan.sequence = vec![frame];
             plan.base = None;
-            let e = spawn_frame(commands, shape, frame, cell_to_world(cell, g), Z_TERRAIN + 0.75);
-            commands.entity(e).insert((StructureSprite(i), StructureKey::of(st), plan));
+            let e = spawn_frame(
+                commands,
+                shape,
+                frame,
+                cell_to_world(cell, g),
+                Z_TERRAIN + 0.75,
+            );
+            commands
+                .entity(e)
+                .insert((StructureSprite(i), StructureKey::of(st), plan));
         }
         return;
     }
     {
-        let Some(shape) = lib.get_or_load(install, palette, &st.kind, images, layouts) else { return };
+        let Some(shape) = lib.get_or_load(install, palette, &st.kind, images, layouts) else {
+            return;
+        };
         let ground = match world.island_theme_at(st.centre()) {
             Theme::Sun => "sun",
             Theme::Thunder => "thunder",
             Theme::Wind => "wind",
             Theme::Rain => "rain",
         };
-        let plan = structure_frames(shape, &world.cfg.animation, install.type_def(&st.kind).map(|d| d.flags.as_slice()).unwrap_or(&[]), st.cell, &st.kind, st.variant, st.level, ground);
+        let plan = structure_frames(
+            shape,
+            &world.cfg.animation,
+            install
+                .type_def(&st.kind)
+                .map(|d| d.flags.as_slice())
+                .unwrap_or(&[]),
+            st.cell,
+            &st.kind,
+            st.variant,
+            st.level,
+            ground,
+        );
         let z = Z_STRUCTURE + st.cell.y as f32 * 0.01;
         // The picture's hotspot sits `hotFootRatio` cells in from the
         // hotspot cell's bottom-right corner (the original's convention).
-        let (rx, ry) = world.types.get(&st.kind.to_lowercase()).map(|r| r.hot_foot).unwrap_or((0.0, 0.0));
+        let (rx, ry) = world
+            .types
+            .get(&st.kind.to_lowercase())
+            .map(|r| r.hot_foot)
+            .unwrap_or((0.0, 0.0));
         let g = &world.cfg.grid;
-        let pos = cell_to_world(st.cell, g) + Vec2::new(-(rx as f32 * g.cell_w as f32), ry as f32 * g.cell_h as f32);
+        let pos = cell_to_world(st.cell, g)
+            + Vec2::new(-(rx as f32 * g.cell_w as f32), ry as f32 * g.cell_h as f32);
         if let Some(base) = plan.base {
             let b = spawn_frame(commands, shape, base, pos, z);
-            commands.entity(b).insert((StructureSprite(i), StructureKey::of(st), StructureBase));
+            commands
+                .entity(b)
+                .insert((StructureSprite(i), StructureKey::of(st), StructureBase));
         }
         let e = spawn_frame(commands, shape, plan.sequence[0], pos, z + 0.001);
-        commands.entity(e).insert((StructureSprite(i), StructureKey::of(st), plan));
+        commands
+            .entity(e)
+            .insert((StructureSprite(i), StructureKey::of(st), plan));
     }
 }
 
@@ -580,18 +899,50 @@ pub struct StructureFrames {
 
 /// A frame's flags without the role tags, for grouping frames that share a look.
 fn look_flags(flags: &[String], tags: &[String]) -> Vec<String> {
-    let mut v: Vec<String> = flags.iter().filter(|f| !tags.iter().any(|t| t.eq_ignore_ascii_case(f))).map(|f| f.to_lowercase()).collect();
+    let mut v: Vec<String> = flags
+        .iter()
+        .filter(|f| !tags.iter().any(|t| t.eq_ignore_ascii_case(f)))
+        .map(|f| f.to_lowercase())
+        .collect();
     v.sort();
     v
 }
 
-pub fn structure_frames(shape: &LoadedShape, rules: &islefall_sim::config::Animation, type_flags: &[String], cell: Cell, kind: &str, pinned: Option<u32>, level: u8, ground: &str) -> StructureFrames {
+pub fn structure_frames(
+    shape: &LoadedShape,
+    rules: &islefall_sim::config::Animation,
+    type_flags: &[String],
+    cell: Cell,
+    kind: &str,
+    pinned: Option<u32>,
+    level: u8,
+    ground: &str,
+) -> StructureFrames {
     let n = shape.labels.len();
-    let default = (0..n).find(|&i| shape.flags[i].iter().any(|f| f.eq_ignore_ascii_case("default"))).unwrap_or(0);
-    let default_look = look_flags(shape.flags.get(default).map(Vec::as_slice).unwrap_or(&[]), &rules.tag_flags);
-    let untagged = |i: usize| !shape.flags[i].iter().any(|f| rules.hidden_flags.iter().any(|t| t.eq_ignore_ascii_case(f)));
+    let default = (0..n)
+        .find(|&i| {
+            shape.flags[i]
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case("default"))
+        })
+        .unwrap_or(0);
+    let default_look = look_flags(
+        shape.flags.get(default).map(Vec::as_slice).unwrap_or(&[]),
+        &rules.tag_flags,
+    );
+    let untagged = |i: usize| {
+        !shape.flags[i]
+            .iter()
+            .any(|f| rules.hidden_flags.iter().any(|t| t.eq_ignore_ascii_case(f)))
+    };
     let group = |label: &str, look: &Vec<String>| -> Vec<usize> {
-        (0..n).filter(|&i| shape.labels[i].eq_ignore_ascii_case(label) && untagged(i) && look_flags(&shape.flags[i], &rules.tag_flags) == *look).collect()
+        (0..n)
+            .filter(|&i| {
+                shape.labels[i].eq_ignore_ascii_case(label)
+                    && untagged(i)
+                    && look_flags(&shape.flags[i], &rules.tag_flags) == *look
+            })
+            .collect()
     };
     // The idle label: the structure's level's, when that label has frames.
     let idle_label = rules
@@ -602,13 +953,23 @@ pub fn structure_frames(shape: &LoadedShape, rules: &islefall_sim::config::Anima
         .unwrap_or_else(|| rules.idle_label.clone());
     let idle = {
         let same = group(&idle_label, &default_look);
-        if same.len() >= 2 { same } else { group(&idle_label, &Vec::new()) }
+        if same.len() >= 2 {
+            same
+        } else {
+            group(&idle_label, &Vec::new())
+        }
     };
-    let variants = if type_flags.iter().any(|f| f.eq_ignore_ascii_case(&rules.variant_flag)) {
+    let variants = if type_flags
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(&rules.variant_flag))
+    {
         let own = group(&shape.labels[default], &default_look);
         // On another theme's ground, the same variants from the ground label's run for it.
         let other = rules.ground_label.as_deref().and_then(|label| {
-            let k = rules.ground_order.iter().position(|t| t.eq_ignore_ascii_case(ground))?;
+            let k = rules
+                .ground_order
+                .iter()
+                .position(|t| t.eq_ignore_ascii_case(ground))?;
             let all = group(label, &default_look);
             let runs = rules.ground_order.len().max(1);
             if all.is_empty() || all.len() % runs != 0 {
@@ -624,14 +985,28 @@ pub fn structure_frames(shape: &LoadedShape, rules: &islefall_sim::config::Anima
     let area = |i: usize| shape.frames[i].size.x as f32 * shape.frames[i].size.y as f32;
     let (sequence, base) = if variants.len() >= 2 {
         // A type with variants holds one still: a Temple's layout, a tree's shape.
-        let pick = pinned.map(|f| f as usize % variants.len()).unwrap_or_else(|| variation(cell, variants.len()));
+        let pick = pinned
+            .map(|f| f as usize % variants.len())
+            .unwrap_or_else(|| variation(cell, variants.len()));
         (vec![variants[pick]], None)
     } else if idle.len() >= 2 {
         // A group's biggest frame with the rest much smaller is a picture
         // with overlays: draw it underneath and loop the overlays.
-        let big = idle.iter().copied().max_by(|&a, &b| area(a).total_cmp(&area(b))).unwrap_or(default);
-        let big = if idle.contains(&default) && area(default) >= area(big) * rules.overlay_share { default } else { big };
-        let overlays: Vec<usize> = idle.iter().copied().filter(|&i| i != big && area(i) < area(big) * rules.overlay_share).collect();
+        let big = idle
+            .iter()
+            .copied()
+            .max_by(|&a, &b| area(a).total_cmp(&area(b)))
+            .unwrap_or(default);
+        let big = if idle.contains(&default) && area(default) >= area(big) * rules.overlay_share {
+            default
+        } else {
+            big
+        };
+        let overlays: Vec<usize> = idle
+            .iter()
+            .copied()
+            .filter(|&i| i != big && area(i) < area(big) * rules.overlay_share)
+            .collect();
         if overlays.len() == idle.len() - 1 {
             (overlays, Some(big))
         } else {
@@ -643,18 +1018,36 @@ pub fn structure_frames(shape: &LoadedShape, rules: &islefall_sim::config::Anima
     };
     // A firing animation is small overlays (the arm) drawn over the default
     // picture; the shooter rests as the picture alone.
-    let fire: Vec<usize> = group(&rules.fire_label, &Vec::new()).into_iter().filter(|&i| i != default && area(i) < area(default) * rules.overlay_share).collect();
-    let (sequence, base) = if fire.len() >= 2 { (vec![default], Some(default)) } else { (sequence, base) };
-    let mut cardinal: HashMap<String, Vec<usize>> = rules.cardinal.iter().map(|(dir, label)| (dir.clone(), group(label, &Vec::new()))).filter(|(_, f)| !f.is_empty()).collect();
+    let fire: Vec<usize> = group(&rules.fire_label, &Vec::new())
+        .into_iter()
+        .filter(|&i| i != default && area(i) < area(default) * rules.overlay_share)
+        .collect();
+    let (sequence, base) = if fire.len() >= 2 {
+        (vec![default], Some(default))
+    } else {
+        (sequence, base)
+    };
+    let mut cardinal: HashMap<String, Vec<usize>> = rules
+        .cardinal
+        .iter()
+        .map(|(dir, label)| (dir.clone(), group(label, &Vec::new())))
+        .filter(|(_, f)| !f.is_empty())
+        .collect();
     let spelled = rules.fire_sequences.get(kind);
     // An all-round turret: whole pictures of the fire label lie between the
     // direction groups and are the bearings in between; the run is a ring.
-    let pictures = group(&rules.fire_label, &Vec::new()).into_iter().any(|i| i != default && area(i) >= area(default) * rules.overlay_share);
+    let pictures = group(&rules.fire_label, &Vec::new())
+        .into_iter()
+        .any(|i| i != default && area(i) >= area(default) * rules.overlay_share);
     let (ring, ring_bearings) = if pictures && cardinal.len() >= 2 && spelled.is_none() {
         let mut ring = Vec::new();
         let mut marks = Vec::new();
         for i in (0..n).filter(|&i| untagged(i)) {
-            let dir = rules.cardinal.iter().find(|(_, l)| shape.labels[i].eq_ignore_ascii_case(l)).map(|(d, _)| d.as_str());
+            let dir = rules
+                .cardinal
+                .iter()
+                .find(|(_, l)| shape.labels[i].eq_ignore_ascii_case(l))
+                .map(|(d, _)| d.as_str());
             if let Some(dir) = dir {
                 ring.push(i);
                 marks.push(compass(dir));
@@ -677,10 +1070,22 @@ pub fn structure_frames(shape: &LoadedShape, rules: &islefall_sim::config::Anima
     }
     // Direction frames smaller than the picture are sparks drawn over it,
     // so such a turret needs its picture underneath.
-    let sparks = cardinal.values().flatten().any(|&i| area(i) < area(default) * rules.overlay_share);
+    let sparks = cardinal
+        .values()
+        .flatten()
+        .any(|&i| area(i) < area(default) * rules.overlay_share);
     let base = if sparks { base.or(Some(default)) } else { base };
     let stages = rules.stages.get(kind).copied().unwrap_or(1).max(1);
-    StructureFrames { sequence, base, frames: shape.frames.clone(), fire, ring, ring_bearings, cardinal, stages }
+    StructureFrames {
+        sequence,
+        base,
+        frames: shape.frames.clone(),
+        fire,
+        ring,
+        ring_bearings,
+        cardinal,
+        stages,
+    }
 }
 
 /// Bearing of a direction name from the rules, degrees clockwise from north.
@@ -708,8 +1113,19 @@ pub fn ring_bearings(marks: &[Option<f32>]) -> Vec<f32> {
             if let Some(b) = marks[i] {
                 return b;
             }
-            let before = known.iter().rev().find(|&&k| k < i).or(known.last()).copied().unwrap_or(0);
-            let after = known.iter().find(|&&k| k > i).or(known.first()).copied().unwrap_or(0);
+            let before = known
+                .iter()
+                .rev()
+                .find(|&&k| k < i)
+                .or(known.last())
+                .copied()
+                .unwrap_or(0);
+            let after = known
+                .iter()
+                .find(|&&k| k > i)
+                .or(known.first())
+                .copied()
+                .unwrap_or(0);
             let (b0, mut b1) = (marks[before].unwrap_or(0.0), marks[after].unwrap_or(0.0));
             if b1 <= b0 {
                 b1 += 360.0;
@@ -738,8 +1154,12 @@ pub fn spawn_bridges(
     layouts: &mut Assets<TextureAtlasLayout>,
     world: &World,
 ) {
-    let Some(def) = install.type_def("bridge") else { return };
-    let Some(shape) = lib.get_or_load(install, palette, "bridge", images, layouts) else { return };
+    let Some(def) = install.type_def("bridge") else {
+        return;
+    };
+    let Some(shape) = lib.get_or_load(install, palette, "bridge", images, layouts) else {
+        return;
+    };
     let mut by_mask: HashMap<(u8, BridgeState), Vec<usize>> = HashMap::new();
     for (&cell, &state) in &world.bridges {
         let mask = world.bridge_connections(cell);
@@ -748,13 +1168,21 @@ pub fn spawn_bridges(
             BridgeState::Cracked => bridge::Condition::Cracked,
             BridgeState::Hard => bridge::Condition::Hard,
         };
-        let frames = by_mask.entry((mask, state)).or_insert_with(|| bridge::frames(def, mask, condition));
+        let frames = by_mask
+            .entry((mask, state))
+            .or_insert_with(|| bridge::frames(def, mask, condition));
         if frames.is_empty() {
             continue;
         }
         let frame = frames[variation(cell, frames.len())];
         let z = Z_BRIDGE + cell.y as f32 * 0.001;
-        let e = spawn_frame(commands, shape, frame, cell_to_world(cell, &world.cfg.grid), z);
+        let e = spawn_frame(
+            commands,
+            shape,
+            frame,
+            cell_to_world(cell, &world.cfg.grid),
+            z,
+        );
         commands.entity(e).insert(BridgeTile(Some(cell)));
     }
     spawn_bridge_connectors(commands, install, lib, palette, images, layouts, world);
@@ -773,8 +1201,12 @@ fn spawn_bridge_connectors(
     layouts: &mut Assets<TextureAtlasLayout>,
     world: &World,
 ) {
-    let Some(def) = install.type_def("bridgeconnector") else { return };
-    let Some(shape) = lib.get_or_load(install, palette, "bridgeconnector", images, layouts) else { return };
+    let Some(def) = install.type_def("bridgeconnector") else {
+        return;
+    };
+    let Some(shape) = lib.get_or_load(install, palette, "bridgeconnector", images, layouts) else {
+        return;
+    };
     // Every ramp is drawn on the island cell the bridge touches; the
     // frames' hotspots put it on that cell's side facing the bridge.
     // Bridge tiles start two pixels below their cell's top, so a bridge
@@ -809,7 +1241,20 @@ mod tests {
     #[test]
     fn ring_turns_evenly_between_known_bearings() {
         // Four direction frames with two in-between pictures after each.
-        let marks = [Some(0.0), None, None, Some(90.0), None, None, Some(180.0), None, None, Some(270.0), None, None];
+        let marks = [
+            Some(0.0),
+            None,
+            None,
+            Some(90.0),
+            None,
+            None,
+            Some(180.0),
+            None,
+            None,
+            Some(270.0),
+            None,
+            None,
+        ];
         let b = ring_bearings(&marks);
         assert_eq!(b[1], 30.0);
         assert_eq!(b[2], 60.0);

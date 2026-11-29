@@ -15,9 +15,9 @@
 //!   footprint into island ground.
 //! - `mayDropOnRim`: the drop may include island rim cells.
 
-use serde::{Deserialize, Serialize};
 use islefall_data::TypeDef;
 use islefall_data::isle::Theme;
+use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
 use crate::script::{ScriptError, Scripts};
@@ -161,7 +161,11 @@ impl TypeRules {
 
     /// Read a type's rules: flag meanings come from the rules file, formulas
     /// from the script hooks.
-    pub fn from_type(def: &TypeDef, cfg: &Config, scripts: &Scripts) -> Result<TypeRules, ScriptError> {
+    pub fn from_type(
+        def: &TypeDef,
+        cfg: &Config,
+        scripts: &Scripts,
+    ) -> Result<TypeRules, ScriptError> {
         let f = &cfg.flags;
         let has = |names: &[String]| Config::has_any(names, &def.flags);
         let is_priest = has(&f.priest);
@@ -181,20 +185,41 @@ impl TypeRules {
         let is_flyer = has(&f.flyer);
         let is_air = is_flyer || has(&f.balloon);
         let class = def.get_str("class").unwrap_or("");
-        let is_air_base = cfg.air.base_classes.iter().any(|c| c.eq_ignore_ascii_case(class));
-        let launches = if is_air_base { cfg.air.launches.get(&def.name.to_lowercase()).cloned() } else { None };
+        let is_air_base = cfg
+            .air
+            .base_classes
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(class));
+        let launches = if is_air_base {
+            cfg.air.launches.get(&def.name.to_lowercase()).cloned()
+        } else {
+            None
+        };
         let hp_per_sec = def.get_i64("hpPerSec").unwrap_or(0).max(0);
         let delay = match def.get_f64("delayBetweenShots") {
             Some(d) => d,
-            None => scripts.shot_delay(&def.name, class, def.get_i64("range").unwrap_or(0), hp_per_sec, cfg.combat.default_delay_between_shots)?,
+            None => scripts.shot_delay(
+                &def.name,
+                class,
+                def.get_i64("range").unwrap_or(0),
+                hp_per_sec,
+                cfg.combat.default_delay_between_shots,
+            )?,
         }
         .max(0.1);
-        let theme = def.get_str("theme").and_then(Theme::parse).unwrap_or(Theme::Sun);
+        let theme = def
+            .get_str("theme")
+            .and_then(Theme::parse)
+            .unwrap_or(Theme::Sun);
         let level = def.get_i64("level").unwrap_or(0).clamp(0, 9);
         let energy = scripts.energy_need(level, theme, def.get_str("mana").unwrap_or(""), class)?;
         let produces = if has(&f.temple) {
             Some(theme)
-        } else if def.get_str("class").is_some_and(|c| f.energy_source_classes.iter().any(|e| e.eq_ignore_ascii_case(c))) {
+        } else if def.get_str("class").is_some_and(|c| {
+            f.energy_source_classes
+                .iter()
+                .any(|e| e.eq_ignore_ascii_case(c))
+        }) {
             Some(theme)
         } else {
             None
@@ -208,9 +233,22 @@ impl TypeRules {
             hp_per_sec,
         )?;
         let cost = def.get_i64("cost").unwrap_or(0).clamp(0, i32::MAX as i64);
-        let rate = def.get_f64("constructionRate").unwrap_or(if cost > 0 { cfg.construction.default_rate } else { 0.0 });
-        let build_seconds = scripts.construction_seconds(cost, rate, cfg.construction.power_per_rate)?.max(0.0);
-        let refresh_seconds = scripts.refresh_seconds(cost, level, cfg.production.refresh_rate(), cfg.production.refresh_min_seconds)?.max(0.0);
+        let rate = def.get_f64("constructionRate").unwrap_or(if cost > 0 {
+            cfg.construction.default_rate
+        } else {
+            0.0
+        });
+        let build_seconds = scripts
+            .construction_seconds(cost, rate, cfg.construction.power_per_rate)?
+            .max(0.0);
+        let refresh_seconds = scripts
+            .refresh_seconds(
+                cost,
+                level,
+                cfg.production.refresh_rate(),
+                cfg.production.refresh_min_seconds,
+            )?
+            .max(0.0);
         let air_damage_per_shot = match air_attack {
             Some(a) if a.air_damage > 0 => scripts.damage_per_shot(a.air_damage as i64, delay)?,
             _ => 0,
@@ -218,7 +256,10 @@ impl TypeRules {
         Ok(TypeRules {
             foot_x: def.get_i64("foot_x").unwrap_or(1).max(1) as i32,
             foot_y: def.get_i64("foot_y").unwrap_or(1).max(1) as i32,
-            hot_foot: (def.get_f64("hotFootRatioX").unwrap_or(0.0), def.get_f64("hotFootRatioY").unwrap_or(0.0)),
+            hot_foot: (
+                def.get_f64("hotFootRatioX").unwrap_or(0.0),
+                def.get_f64("hotFootRatioY").unwrap_or(0.0),
+            ),
             walk,
             drop_blocking: has(&f.drop_blocking),
             creates_island: has(&f.creates_island),
@@ -228,8 +269,15 @@ impl TypeRules {
             cost: cost as i32,
             is_geyser: has(&f.geyser),
             is_temple: has(&f.temple),
-            max_hit_points: def.get_i64("maxHitPoints").unwrap_or(0).clamp(0, i32::MAX as i64) as i32,
-            range: if air_attack.is_some() { def.get_i64("range").unwrap_or(0) as i32 } else { 0 },
+            max_hit_points: def
+                .get_i64("maxHitPoints")
+                .unwrap_or(0)
+                .clamp(0, i32::MAX as i64) as i32,
+            range: if air_attack.is_some() {
+                def.get_i64("range").unwrap_or(0) as i32
+            } else {
+                0
+            },
             hp_per_sec: hp_per_sec as i32,
             delay_between_shots: delay,
             damage_per_shot: scripts.damage_per_shot(hp_per_sec, delay)?,
@@ -244,16 +292,26 @@ impl TypeRules {
             fence_hp_per_sec: def.get_i64("hpPerSec").unwrap_or(0).clamp(0, 100_000) as i32,
             energy,
             produces,
-            tech_bit: def.get_i64("techBit").filter(|b| (0..=255).contains(b)).map(|b| b as u8),
+            tech_bit: def
+                .get_i64("techBit")
+                .filter(|b| (0..=255).contains(b))
+                .map(|b| b as u8),
             is_workshop: has(&f.workshop),
-            is_outpost: cfg.production.outpost_types.iter().any(|t| t.eq_ignore_ascii_case(&def.name)),
+            is_outpost: cfg
+                .production
+                .outpost_types
+                .iter()
+                .any(|t| t.eq_ignore_ascii_case(&def.name)),
             build_seconds,
             life_span: def.get_f64("lifeSpan").unwrap_or(0.0).max(0.0),
             refresh_seconds,
             is_obelisk: has(&f.obelisk),
             is_spell: has(&f.spell),
             spell_range: def.get_i64("range").unwrap_or(0).clamp(0, 1000) as i32,
-            cast_seconds: def.get_f64("casttime").unwrap_or(cfg.spells.default_cast_seconds).max(0.0),
+            cast_seconds: def
+                .get_f64("casttime")
+                .unwrap_or(cfg.spells.default_cast_seconds)
+                .max(0.0),
             pray_seconds: def.get_f64("praytime").unwrap_or(0.0).max(0.0),
             effect_seconds: def.get_f64("effecttime").unwrap_or(0.0).max(0.0),
             spawns: def.get_i64("spawns").unwrap_or(0).clamp(0, 64) as u32,
@@ -335,46 +393,121 @@ mod tests {
 
     #[test]
     fn reads_flags_and_footprint() {
-        let r = rules_of("typename x\ntypeflags yuckWalk dropBlocking factory;\n{\n foot_x = 8;\n foot_y = 6;\n}\nA00 : : \"a.gif\" #0;\n");
+        let r = rules_of(
+            "typename x\ntypeflags yuckWalk dropBlocking factory;\n{\n foot_x = 8;\n foot_y = 6;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
         assert_eq!((r.foot_x, r.foot_y), (8, 6));
-        assert_eq!(r.walk, Walk::Blocked, "a building's footprint is impassable");
+        assert_eq!(
+            r.walk,
+            Walk::Blocked,
+            "a building's footprint is impassable"
+        );
         assert!(r.drop_blocking && !r.creates_island && !r.is_unit);
         let mut open = crate::config::test_config();
         open.walking.structures_block = false;
-        let r = TypeRules::from_type(&typefile::parse("typename x\ntypeflags yuckWalk;\n{\n}\nA00 : : \"a.gif\" #0;\n").unwrap(), &open, &crate::script::test_scripts()).unwrap();
-        assert_eq!(r.walk, Walk::Avoid, "with structures_block off, yuckWalk only costs");
-        let r = rules_of("typename y\ntypeflags walker shadow;\n{\n speed = 1.8;\n}\nA00 : : \"a.gif\" #0;\n");
+        let r = TypeRules::from_type(
+            &typefile::parse("typename x\ntypeflags yuckWalk;\n{\n}\nA00 : : \"a.gif\" #0;\n")
+                .unwrap(),
+            &open,
+            &crate::script::test_scripts(),
+        )
+        .unwrap();
+        assert_eq!(
+            r.walk,
+            Walk::Avoid,
+            "with structures_block off, yuckWalk only costs"
+        );
+        let r = rules_of(
+            "typename y\ntypeflags walker shadow;\n{\n speed = 1.8;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
         assert!(r.is_unit);
         assert_eq!(r.speed, 1.8);
         assert_eq!(r.walk, Walk::Free);
-        let r = rules_of("typename g\ntypeflags geyser dropBlocking;\n{\n cost = 2000;\n hotFootRatioX = 0.22;\n hotfootratioy = 0.5;\n}\nA00 : : \"a.gif\" #0;\n");
+        let r = rules_of(
+            "typename g\ntypeflags geyser dropBlocking;\n{\n cost = 2000;\n hotFootRatioX = 0.22;\n hotfootratioy = 0.5;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
         assert!(r.is_geyser && r.cost == 2000);
-        assert_eq!(r.hot_foot, (0.22, 0.5), "hot foot ratios, whatever their case");
-        let r = rules_of("typename sunCannon\ntypeflags emplacement;\n{\n maxHitPoints = 600;\n range = 22;\n hpPerSec = 16;\n delayBetweenShots = 5.0;\n threat = 5;\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!((r.max_hit_points, r.range, r.damage_per_shot), (600, 22, 80));
+        assert_eq!(
+            r.hot_foot,
+            (0.22, 0.5),
+            "hot foot ratios, whatever their case"
+        );
+        let r = rules_of(
+            "typename sunCannon\ntypeflags emplacement;\n{\n maxHitPoints = 600;\n range = 22;\n hpPerSec = 16;\n delayBetweenShots = 5.0;\n threat = 5;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            (r.max_hit_points, r.range, r.damage_per_shot),
+            (600, 22, 80)
+        );
         assert!(r.cardinal_only);
         // No delay in the data: the script gives cannons the Sun Cannon's five seconds, others the default second.
-        let r = rules_of("typename thunderCannon\ntypeflags emplacement;\n{\n class=\"Shooter\";\n range = 44;\n hpPerSec = 40;\n}\nA00 : : \"a.gif\" #0;\n");
+        let r = rules_of(
+            "typename thunderCannon\ntypeflags emplacement;\n{\n class=\"Shooter\";\n range = 44;\n hpPerSec = 40;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
         assert_eq!((r.delay_between_shots, r.damage_per_shot), (5.0, 200));
-        let r = rules_of("typename sunArcher\ntypeflags emplacement;\n{\n class=\"Shooter\";\n range = 8;\n hpPerSec = 12;\n}\nA00 : : \"a.gif\" #0;\n");
+        let r = rules_of(
+            "typename sunArcher\ntypeflags emplacement;\n{\n class=\"Shooter\";\n range = 8;\n hpPerSec = 12;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
         assert_eq!((r.delay_between_shots, r.damage_per_shot), (1.0, 12));
     }
 
     #[test]
     fn energy_needs_follow_level_theme_and_mana() {
         let parse = rules_of;
-        let cannon = parse("typename thunderCannon\ntypeflags emplacement;\n{\n class=\"Shooter\";\n theme=\"thunder\";\n level = 3;\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!(cannon.energy, Some(EnergyNeed { theme: Theme::Thunder, themed: 2, any: 1 }));
-        let bulf = parse("typename bulf\ntypeflags walker;\n{\n class=\"Ground Transport\";\n theme=\"thunder\";\n level = 1;\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!(bulf.energy, Some(EnergyNeed { theme: Theme::Thunder, themed: 1, any: 0 }));
-        let aviary = parse("typename sunAviary\ntypeflags emplacement;\n{\n class=\"Air Attack Base\";\n theme=\"sun\";\n level = 2;\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!(aviary.energy, Some(EnergyNeed { theme: Theme::Sun, themed: 0, any: 2 }));
-        let battery = parse("typename windBattery\ntypeflags emplacement;\n{\n class=\"Source of Energy\";\n theme=\"wind\";\n level = 1;\n mana = \"s\";\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!(battery.energy, Some(EnergyNeed { theme: Theme::Sun, themed: 0, any: 1 }));
+        let cannon = parse(
+            "typename thunderCannon\ntypeflags emplacement;\n{\n class=\"Shooter\";\n theme=\"thunder\";\n level = 3;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            cannon.energy,
+            Some(EnergyNeed {
+                theme: Theme::Thunder,
+                themed: 2,
+                any: 1
+            })
+        );
+        let bulf = parse(
+            "typename bulf\ntypeflags walker;\n{\n class=\"Ground Transport\";\n theme=\"thunder\";\n level = 1;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            bulf.energy,
+            Some(EnergyNeed {
+                theme: Theme::Thunder,
+                themed: 1,
+                any: 0
+            })
+        );
+        let aviary = parse(
+            "typename sunAviary\ntypeflags emplacement;\n{\n class=\"Air Attack Base\";\n theme=\"sun\";\n level = 2;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            aviary.energy,
+            Some(EnergyNeed {
+                theme: Theme::Sun,
+                themed: 0,
+                any: 2
+            })
+        );
+        let battery = parse(
+            "typename windBattery\ntypeflags emplacement;\n{\n class=\"Source of Energy\";\n theme=\"wind\";\n level = 1;\n mana = \"s\";\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            battery.energy,
+            Some(EnergyNeed {
+                theme: Theme::Sun,
+                themed: 0,
+                any: 1
+            })
+        );
         assert_eq!(battery.produces, Some(Theme::Wind));
-        let tree = parse("typename treeTwo\ntypeflags tree;\n{\n theme=\"sun\";\n level = 2;\n}\nA00 : : \"a.gif\" #0;\n");
-        assert_eq!(tree.energy, None, "terrain has no class and needs no energy");
-        let temple = parse("typename residence\ntypeflags residence;\n{\n}\nA00 : : \"a.gif\" #0;\n");
+        let tree = parse(
+            "typename treeTwo\ntypeflags tree;\n{\n theme=\"sun\";\n level = 2;\n}\nA00 : : \"a.gif\" #0;\n",
+        );
+        assert_eq!(
+            tree.energy, None,
+            "terrain has no class and needs no energy"
+        );
+        let temple =
+            parse("typename residence\ntypeflags residence;\n{\n}\nA00 : : \"a.gif\" #0;\n");
         assert_eq!(temple.produces, Some(Theme::Sun));
     }
 }

@@ -12,7 +12,16 @@ use crate::grid::Cell;
 const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
 
-const NEIGHBOURS: [(i32, i32); 8] = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)];
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (0, -1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+];
 
 fn heuristic(a: Cell, b: Cell) -> u32 {
     let dx = (a.x - b.x).unsigned_abs();
@@ -32,7 +41,11 @@ pub fn find_path(from: Cell, to: Cell, walkable: impl Fn(Cell) -> bool) -> Optio
 /// multiplier (1 for plain ground) for the cost of entering a cell. The
 /// search is the `pathfinding` crate's A*, which visits successors in a
 /// fixed order, so every machine finds the same path.
-pub fn find_path_costed(from: Cell, to: Cell, cost: impl Fn(Cell) -> Option<u32>) -> Option<Vec<Cell>> {
+pub fn find_path_costed(
+    from: Cell,
+    to: Cell,
+    cost: impl Fn(Cell) -> Option<u32>,
+) -> Option<Vec<Cell>> {
     let walkable = |c: Cell| cost(c).is_some();
     if from == to {
         return Some(Vec::new());
@@ -48,7 +61,11 @@ pub fn find_path_costed(from: Cell, to: Cell, cost: impl Fn(Cell) -> Option<u32>
             if dx != 0 && dy != 0 && !(walkable(cur.offset(dx, 0)) && walkable(cur.offset(0, dy))) {
                 continue; // no corner cutting
             }
-            let step = if dx != 0 && dy != 0 { DIAGONAL } else { STRAIGHT };
+            let step = if dx != 0 && dy != 0 {
+                DIAGONAL
+            } else {
+                STRAIGHT
+            };
             next.push((n, step * multiplier.max(1)));
         }
         next
@@ -73,7 +90,10 @@ mod tests {
         let p = find_path(Cell::new(0, 0), Cell::new(3, 3), open_field).unwrap();
         assert_eq!(p.len(), 3);
         assert_eq!(p.last(), Some(&Cell::new(3, 3)));
-        assert_eq!(find_path(Cell::new(2, 2), Cell::new(2, 2), open_field), Some(Vec::new()));
+        assert_eq!(
+            find_path(Cell::new(2, 2), Cell::new(2, 2), open_field),
+            Some(Vec::new())
+        );
     }
 
     #[test]
@@ -100,7 +120,10 @@ mod tests {
         // A costly column at x=2 spanning y=0..3 with free ground around it.
         let cost = |c: Cell| open_field(c).then(|| if c.x == 2 && c.y < 4 { 5 } else { 1 });
         let p = find_path_costed(Cell::new(0, 1), Cell::new(4, 1), cost).unwrap();
-        assert!(p.iter().all(|c| !(c.x == 2 && c.y < 4)), "went through the expensive column: {p:?}");
+        assert!(
+            p.iter().all(|c| !(c.x == 2 && c.y < 4)),
+            "went through the expensive column: {p:?}"
+        );
         assert!(p.last() == Some(&Cell::new(4, 1)));
     }
 
@@ -108,6 +131,9 @@ mod tests {
     fn unreachable() {
         let walkable = |c: Cell| open_field(c) && c.x != 5;
         assert_eq!(find_path(Cell::new(1, 1), Cell::new(8, 8), walkable), None);
-        assert_eq!(find_path(Cell::new(1, 1), Cell::new(50, 50), walkable), None);
+        assert_eq!(
+            find_path(Cell::new(1, 1), Cell::new(50, 50), walkable),
+            None
+        );
     }
 }

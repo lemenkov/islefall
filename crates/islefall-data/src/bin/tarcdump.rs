@@ -27,7 +27,11 @@ enum Command {
     /// Print an entry as text.
     Cat { archive: PathBuf, name: String },
     /// Write an entry's bytes to a file.
-    Extract { archive: PathBuf, name: String, out: PathBuf },
+    Extract {
+        archive: PathBuf,
+        name: String,
+        out: PathBuf,
+    },
     /// Summarise every type definition.
     Types { archive: PathBuf },
 }
@@ -54,13 +58,17 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Cat { archive, name } => {
             let a = Archive::load(&archive)?;
-            let i = a.find(&name).ok_or_else(|| format!("{name} not in archive"))?;
+            let i = a
+                .find(&name)
+                .ok_or_else(|| format!("{name} not in archive"))?;
             print!("{}", a.read_text(i));
             Ok(())
         }
         Command::Extract { archive, name, out } => {
             let a = Archive::load(&archive)?;
-            let i = a.find(&name).ok_or_else(|| format!("{name} not in archive"))?;
+            let i = a
+                .find(&name)
+                .ok_or_else(|| format!("{name} not in archive"))?;
             std::fs::write(&out, a.read(i))?;
             Ok(())
         }
@@ -77,7 +85,9 @@ fn run(command: Command) -> Result<(), Box<dyn std::error::Error>> {
                         e.basename(),
                         t.get_str("description").unwrap_or("-"),
                         t.get_str("theme").unwrap_or("-"),
-                        t.get_i64("maxHitPoints").map(|v| v.to_string()).unwrap_or_else(|| "-".into()),
+                        t.get_i64("maxHitPoints")
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".into()),
                         t.frames.len(),
                         t.animations().len(),
                         t.image_files(),

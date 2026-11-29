@@ -32,9 +32,13 @@ impl Islet {
     /// footprint, its outline wandering with noise.
     fn covered(&self, x: u32, y: u32, wander: &Perlin) -> bool {
         let (w, h) = (self.width as f64, self.height as f64);
-        let (u, v) = ((x as f64 + 0.5 - w / 2.0) / (w / 2.0), (y as f64 + 0.5 - h / 2.0) / (h / 2.0));
+        let (u, v) = (
+            (x as f64 + 0.5 - w / 2.0) / (w / 2.0),
+            (y as f64 + 0.5 - h / 2.0) / (h / 2.0),
+        );
         let angle = v.atan2(u);
-        let edge = 1.0 - self.wobble * (0.5 + 0.5 * wander.get([angle.cos() * 1.3, angle.sin() * 1.3]));
+        let edge =
+            1.0 - self.wobble * (0.5 + 0.5 * wander.get([angle.cos() * 1.3, angle.sin() * 1.3]));
         u.abs().powf(2.6) + v.abs().powf(2.6) < edge.powf(2.6)
     }
 
@@ -43,7 +47,10 @@ impl Islet {
     pub fn pictures(&self, seed: u32) -> (Picture, Picture) {
         let wander = Perlin::new(seed.wrapping_add(41));
         let (w, h) = (self.width.max(4), self.height.max(4));
-        let mask: Vec<bool> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| self.covered(x, y, &wander)).collect();
+        let mask: Vec<bool> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .map(|(x, y)| self.covered(x, y, &wander))
+            .collect();
         let at = |x: u32, y: u32| x < w && y < h && mask[(y * w + x) as usize];
         let mut top = self.ground.surface(w, h, seed, |x, y| at(x, y));
         // The rim: ground at the outline, lit above and to the left.
@@ -73,7 +80,9 @@ impl Islet {
         let rock = self.rock.underside(w, seed);
         let mut under = Picture::new(w, h + rock.height);
         for x in 0..w {
-            let Some(b) = bottom[x as usize] else { continue };
+            let Some(b) = bottom[x as usize] else {
+                continue;
+            };
             for ry in 0..rock.height {
                 let i = ((ry * rock.width + x) * 4) as usize;
                 if rock.rgba[i + 3] == 0 {
@@ -81,7 +90,11 @@ impl Islet {
                 }
                 let y = b + 1 + ry;
                 let colour = if ry < self.band {
-                    if (x + ry) % 2 == 0 { self.dark } else { self.light }
+                    if (x + ry) % 2 == 0 {
+                        self.dark
+                    } else {
+                        self.light
+                    }
                 } else {
                     [rock.rgba[i], rock.rgba[i + 1], rock.rgba[i + 2]]
                 };
@@ -98,8 +111,14 @@ mod tests {
 
     fn islet() -> Islet {
         Islet {
-            ground: Ground { ramp: vec![[40, 70, 30], [60, 100, 40], [90, 140, 60]], ..Ground::default() },
-            rock: Rock { windows_per_100px: 0.0, ..Rock::default() },
+            ground: Ground {
+                ramp: vec![[40, 70, 30], [60, 100, 40], [90, 140, 60]],
+                ..Ground::default()
+            },
+            rock: Rock {
+                windows_per_100px: 0.0,
+                ..Rock::default()
+            },
             light: [240, 200, 60],
             dark: [140, 100, 20],
             width: 48,
@@ -115,9 +134,16 @@ mod tests {
         assert_eq!((top.width, top.height), (48, 33));
         assert_eq!(top.alpha(0, 0), 0, "the corners are sky");
         assert!(top.alpha(24, 16) > 0, "the middle is ground");
-        let lit = top.rgba.chunks(4).filter(|c| c[3] > 0 && [c[0], c[1], c[2]] == [240, 200, 60]).count();
+        let lit = top
+            .rgba
+            .chunks(4)
+            .filter(|c| c[3] > 0 && [c[0], c[1], c[2]] == [240, 200, 60])
+            .count();
         assert!(lit > 20, "a lit rim");
-        assert!(under.height > top.height && under.rgba.chunks(4).any(|c| c[3] > 0), "rock hangs underneath");
+        assert!(
+            under.height > top.height && under.rgba.chunks(4).any(|c| c[3] > 0),
+            "rock hangs underneath"
+        );
         assert_eq!(islet().pictures(5), islet().pictures(5));
     }
 }

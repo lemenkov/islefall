@@ -76,8 +76,22 @@ mod tests {
         let sheet = Sheet {
             image: "golem.png".into(),
             frames: vec![
-                SheetFrame { animation: "A".into(), rect: [0, 0, 20, 30], hotspot: [10, 29], flags: vec!["default".into()], shadow: Some([21, 0, 24, 12]), shadow_hotspot: Some([12, 6]) },
-                SheetFrame { animation: "B".into(), rect: [0, 0, 0, 0], hotspot: [0, 0], flags: Vec::new(), shadow: None, shadow_hotspot: None },
+                SheetFrame {
+                    animation: "A".into(),
+                    rect: [0, 0, 20, 30],
+                    hotspot: [10, 29],
+                    flags: vec!["default".into()],
+                    shadow: Some([21, 0, 24, 12]),
+                    shadow_hotspot: Some([12, 6]),
+                },
+                SheetFrame {
+                    animation: "B".into(),
+                    rect: [0, 0, 0, 0],
+                    hotspot: [0, 0],
+                    flags: Vec::new(),
+                    shadow: None,
+                    shadow_hotspot: None,
+                },
             ],
         };
         let text = sheet.to_toml();

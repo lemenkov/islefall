@@ -194,7 +194,11 @@ mod tests {
         assert_eq!(m.islands.len(), 5, "Sun, Wind, neutral, Rain, Thunder");
         assert_eq!(m.structures.len(), 35);
         assert_eq!(m.units.len(), 8);
-        assert_eq!(m.opponents.len(), 3, "Wind, Rain and Thunder are computer players");
+        assert_eq!(
+            m.opponents.len(),
+            3,
+            "Wind, Rain and Thunder are computer players"
+        );
         assert_eq!(m.camera_cell(), Cell::new(11, 5));
     }
 
@@ -203,7 +207,16 @@ mod tests {
         let m = MapDef::parse(include_str!("../../../data/maps/demo.toml")).unwrap();
         let again = MapDef::parse(&m.to_toml()).unwrap();
         assert_eq!(again, m);
-        let odd = MapDef { name: "odd".into(), islands: vec![IslandDef { owner: Some(1), theme: "rain".into(), cells: vec![[3, 4], [4, 4]], ..IslandDef::default() }], ..MapDef::default() };
+        let odd = MapDef {
+            name: "odd".into(),
+            islands: vec![IslandDef {
+                owner: Some(1),
+                theme: "rain".into(),
+                cells: vec![[3, 4], [4, 4]],
+                ..IslandDef::default()
+            }],
+            ..MapDef::default()
+        };
         assert_eq!(MapDef::parse(&odd.to_toml()).unwrap(), odd);
     }
 }

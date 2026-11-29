@@ -56,9 +56,20 @@ pub fn plain_text(markup: &str) -> String {
     // Lines of one paragraph run together; blank lines part paragraphs.
     let mut paragraphs: Vec<String> = Vec::new();
     for block in out.split("\n\n") {
-        let lines: Vec<String> = block.split('\n').map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
-        let joined = if block.contains('\n') && lines.iter().filter(|l| !l.is_empty()).count() > 1 && !block.trim_start().starts_with(char::is_whitespace) {
-            lines.iter().filter(|l| !l.is_empty()).cloned().collect::<Vec<_>>().join(" ")
+        let lines: Vec<String> = block
+            .split('\n')
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        let joined = if block.contains('\n')
+            && lines.iter().filter(|l| !l.is_empty()).count() > 1
+            && !block.trim_start().starts_with(char::is_whitespace)
+        {
+            lines
+                .iter()
+                .filter(|l| !l.is_empty())
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ")
         } else {
             lines.join(" ").trim().to_string()
         };
@@ -86,7 +97,12 @@ fn header_value(raw: &str) -> String {
             _ => {}
         }
     }
-    raw[..end].trim().trim_end_matches(';').trim().trim_matches('"').to_string()
+    raw[..end]
+        .trim()
+        .trim_end_matches(';')
+        .trim()
+        .trim_matches('"')
+        .to_string()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -150,7 +166,9 @@ impl Mission {
                 candidates.push(base.to_string());
             }
         }
-        candidates.into_iter().find(|c| archive.find(&format!("{c}.fort")).is_some())
+        candidates
+            .into_iter()
+            .find(|c| archive.find(&format!("{c}.fort")).is_some())
     }
 
     fn page_of(body: &str) -> Page {
@@ -162,7 +180,10 @@ impl Mission {
             if t.to_ascii_lowercase().starts_with("<$config,done") {
                 marks_done = true;
             }
-            if let Some(rest) = t.strip_prefix("$Button=").or_else(|| t.strip_prefix("$button=")) {
+            if let Some(rest) = t
+                .strip_prefix("$Button=")
+                .or_else(|| t.strip_prefix("$button="))
+            {
                 let mut parts = rest.splitn(3, ',');
                 let label = parts.next().unwrap_or("").trim().to_string();
                 let action = parts.next().unwrap_or("").trim().to_string();
@@ -175,7 +196,11 @@ impl Mission {
                 markup.push('\n');
             }
         }
-        Page { text: plain_text(&markup), buttons, marks_done }
+        Page {
+            text: plain_text(&markup),
+            buttons,
+            marks_done,
+        }
     }
 
     /// The page named `name` (`A.`, `a1.`, with or without brackets), or
@@ -188,7 +213,10 @@ impl Mission {
             }
         }
         let want = format!("[{}]", lower.trim_matches(|c| c == '[' || c == ']'));
-        self.sections.iter().find(|(n, _)| *n == want).map(|(_, b)| Mission::page_of(b))
+        self.sections
+            .iter()
+            .find(|(n, _)| *n == want)
+            .map(|(_, b)| Mission::page_of(b))
     }
 
     /// The lesson and briefing pages in file order: sections named by a
@@ -199,7 +227,9 @@ impl Mission {
             .map(|(n, _)| n.trim_matches(|c| c == '[' || c == ']').to_string())
             .filter(|n| {
                 let mut c = n.chars();
-                c.next().is_some_and(|f| f.is_ascii_alphabetic()) && n.ends_with('.') && n[1..n.len() - 1].chars().all(|d| d.is_ascii_digit())
+                c.next().is_some_and(|f| f.is_ascii_alphabetic())
+                    && n.ends_with('.')
+                    && n[1..n.len() - 1].chars().all(|d| d.is_ascii_digit())
             })
             .collect()
     }
@@ -208,19 +238,32 @@ impl Mission {
     /// tagged `[Succeeded]` or `[Failed]`.
     pub fn result(&self, succeeded: bool) -> Option<Page> {
         let tag = if succeeded { "[succeeded]" } else { "[failed]" };
-        self.sections.iter().find(|(n, _)| n.contains(tag)).map(|(_, b)| Mission::page_of(b))
+        self.sections
+            .iter()
+            .find(|(n, _)| n.contains(tag))
+            .map(|(_, b)| Mission::page_of(b))
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.header.get(&key.to_ascii_lowercase()).map(String::as_str)
+        self.header
+            .get(&key.to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     /// A page by one of its tags: the section whose name carries
     /// `[tag]` (`[Succeeded][Ai2PriestSaved]` answers to both), with the
     /// section's full name.
     pub fn tagged(&self, tag: &str) -> Option<(String, Page)> {
-        let want = format!("[{}]", tag.trim().trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase());
-        self.sections.iter().find(|(n, _)| n.contains(&want)).map(|(n, b)| (n.clone(), Mission::page_of(b)))
+        let want = format!(
+            "[{}]",
+            tag.trim()
+                .trim_matches(|c| c == '[' || c == ']')
+                .to_ascii_lowercase()
+        );
+        self.sections
+            .iter()
+            .find(|(n, _)| n.contains(&want))
+            .map(|(n, b)| (n.clone(), Mission::page_of(b)))
     }
 
     /// The pages shown so many seconds into play: `[@120]` sections.
@@ -229,7 +272,10 @@ impl Mission {
             .iter()
             .filter_map(|(n, _)| {
                 let inner = n.trim_matches(|c| c == '[' || c == ']');
-                inner.strip_prefix('@').and_then(|s| s.trim().parse().ok()).map(|secs| (secs, inner.to_string()))
+                inner
+                    .strip_prefix('@')
+                    .and_then(|s| s.trim().parse().ok())
+                    .map(|secs| (secs, inner.to_string()))
             })
             .collect()
     }
@@ -248,13 +294,20 @@ impl Mission {
     /// The player numbers listed under `key` (`ai2AllyList = "3;4"`, or a
     /// bare number).
     pub fn numbers(&self, key: &str) -> Vec<u8> {
-        self.get(key).map(|v| v.split([';', ',']).filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default()
+        self.get(key)
+            .map(|v| {
+                v.split([';', ','])
+                    .filter_map(|s| s.trim().parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// A computer player's numeric header setting: `ai2Collectors`, or the
     /// plain `aiCollectors` that stands for any opponent.
     pub fn ai_int(&self, n: usize, key: &str) -> Option<i64> {
-        self.int(&format!("ai{n}{key}")).or_else(|| self.int(&format!("ai{key}")))
+        self.int(&format!("ai{n}{key}"))
+            .or_else(|| self.int(&format!("ai{key}")))
     }
 
     /// The original's AI abilities this mission turns off with a leading
@@ -278,10 +331,16 @@ impl Mission {
     /// The types a mission allows: `techAllowed = "deny;all;allow;a;b"`
     /// gives `a` and `b`; none when everything is allowed.
     pub fn tech_allowed(&self) -> Vec<String> {
-        let Some(v) = self.get("techallowed") else { return Vec::new() };
+        let Some(v) = self.get("techallowed") else {
+            return Vec::new();
+        };
         let mut allow = false;
         let mut out = Vec::new();
-        for word in v.split(';').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) {
+        for word in v
+            .split(';')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        {
             match word.as_str() {
                 "deny" => allow = false,
                 "allow" => allow = true,
@@ -299,7 +358,14 @@ impl Mission {
 
     /// Type stems (lower-cased) of a `;`-separated tech list such as `myTech`.
     pub fn techs(&self, key: &str) -> Vec<String> {
-        self.get(key).map(|v| v.split(';').map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+        self.get(key)
+            .map(|v| {
+                v.split(';')
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     /// The tech list of computer player `n` (1-based): `ai1Tech`, or the
@@ -322,7 +388,9 @@ impl Mission {
                 continue;
             }
             let m = Mission::parse(&archive.read_text(i));
-            if m.get("loadfort").is_some_and(|f| f.eq_ignore_ascii_case(&want)) {
+            if m.get("loadfort")
+                .is_some_and(|f| f.eq_ignore_ascii_case(&want))
+            {
                 return Some(m);
             }
             let base = e.basename().to_ascii_lowercase();
@@ -345,12 +413,32 @@ mod tests {
         assert_eq!(m.tech_allowed(), vec!["windvortex", "sunarcher"]);
         assert_eq!(m.view_spot(), Some((139, 88)));
         assert_eq!(m.timed_pages(), vec![(120, "@120".to_string())]);
-        assert_eq!(m.tagged("ai2templehalf").map(|(n, _)| n).as_deref(), Some("[ai2templehalf][ai2priestcaptured]"));
-        assert_eq!(m.tagged("Ai2PriestCaptured").map(|(n, _)| n).as_deref(), Some("[ai2templehalf][ai2priestcaptured]"));
-        assert!(m.tagged("ai2priestsaved").is_some_and(|(n, _)| n.contains("[succeeded]")));
-        assert!(m.tagged("ai2priestdead").is_some_and(|(n, _)| n.contains("[failed]")));
-        assert_eq!(m.page("[ai2templehalf][ai2priestcaptured]").map(|p| p.text.trim().to_string()).as_deref(), Some("Help"));
-        assert_eq!(m.page("@120").map(|p| p.text.trim().to_string()).as_deref(), Some("Later"));
+        assert_eq!(
+            m.tagged("ai2templehalf").map(|(n, _)| n).as_deref(),
+            Some("[ai2templehalf][ai2priestcaptured]")
+        );
+        assert_eq!(
+            m.tagged("Ai2PriestCaptured").map(|(n, _)| n).as_deref(),
+            Some("[ai2templehalf][ai2priestcaptured]")
+        );
+        assert!(
+            m.tagged("ai2priestsaved")
+                .is_some_and(|(n, _)| n.contains("[succeeded]"))
+        );
+        assert!(
+            m.tagged("ai2priestdead")
+                .is_some_and(|(n, _)| n.contains("[failed]"))
+        );
+        assert_eq!(
+            m.page("[ai2templehalf][ai2priestcaptured]")
+                .map(|p| p.text.trim().to_string())
+                .as_deref(),
+            Some("Help")
+        );
+        assert_eq!(
+            m.page("@120").map(|p| p.text.trim().to_string()).as_deref(),
+            Some("Later")
+        );
     }
 
     use super::*;
@@ -362,13 +450,30 @@ mod tests {
         );
         assert_eq!(m.get("LOADFORT"), Some("CaptureThePriest"));
         assert_eq!(m.int("myStartMoney"), Some(2000));
-        assert_eq!(m.get("title"), Some("X // not a comment"), "a comment marker inside quotes is text");
-        assert_eq!(m.int("aimoneyrechargerate"), Some(8), "a trailing comment is not part of the value");
+        assert_eq!(
+            m.get("title"),
+            Some("X // not a comment"),
+            "a comment marker inside quotes is text"
+        );
+        assert_eq!(
+            m.int("aimoneyrechargerate"),
+            Some(8),
+            "a trailing comment is not part of the value"
+        );
         assert_eq!(m.ai_int(1, "collectors"), Some(3));
         assert_eq!(m.ai_int(2, "collectors"), Some(5));
-        assert_eq!(m.ai_int(3, "collectors"), None, "the plain key is not a numbered one");
+        assert_eq!(
+            m.ai_int(3, "collectors"),
+            None,
+            "the plain key is not a numbered one"
+        );
         let off = m.ai_disabled_abilities(1);
-        assert!(off.contains("CAPTURE_ENEMY_PRIEST") && off.contains("BUILD_BRIDGES") && off.contains("COLLECT_STORM_POWER"), "{off:?}");
+        assert!(
+            off.contains("CAPTURE_ENEMY_PRIEST")
+                && off.contains("BUILD_BRIDGES")
+                && off.contains("COLLECT_STORM_POWER"),
+            "{off:?}"
+        );
         assert_eq!(m.ai_techs(2), vec!["raincannon", "rainbattery"]);
         assert!(m.ai_techs(1).is_empty());
         assert_eq!(m.get("not"), None);
@@ -381,13 +486,26 @@ mod tests {
         assert_eq!(m.get("loadfort"), Some("Somewhere"));
         assert_eq!(m.pages(), vec!["a.".to_string(), "a1.".to_string()]);
         let a = m.page("A.").unwrap();
-        assert_eq!(a.text, "Hello\n\nFirst line of a paragraph.\n\nSecond one. After a break.");
+        assert_eq!(
+            a.text,
+            "Hello\n\nFirst line of a paragraph.\n\nSecond one. After a break."
+        );
         assert_eq!(a.buttons.len(), 2);
-        assert_eq!((a.buttons[0].label.as_str(), a.buttons[0].action.as_str(), a.buttons[0].arg.as_str()), ("MORE", "Tell", "A1."));
+        assert_eq!(
+            (
+                a.buttons[0].label.as_str(),
+                a.buttons[0].action.as_str(),
+                a.buttons[0].arg.as_str()
+            ),
+            ("MORE", "Tell", "A1.")
+        );
         assert_eq!(m.page("[a1.]").unwrap().buttons[0].arg, "A.");
         assert_eq!(m.result(true).unwrap().text, "Success!\n\nWell done.");
         assert_eq!(m.result(false).unwrap().text, "Alas.");
         assert!(m.page("Z.").is_none());
-        assert!(m.result(true).unwrap().marks_done && !a.marks_done, "the page with the Config line finishes the mission");
+        assert!(
+            m.result(true).unwrap().marks_done && !a.marks_done,
+            "the page with the Config line finishes the mission"
+        );
     }
 }

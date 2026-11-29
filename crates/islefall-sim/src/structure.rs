@@ -3,8 +3,8 @@
 
 //! Things placed on the map that occupy a footprint of cells.
 
-use serde::{Deserialize, Serialize};
 use islefall_data::isle::Theme;
+use serde::{Deserialize, Serialize};
 
 use crate::grid::Cell;
 use crate::rules::Walk;
@@ -136,10 +136,20 @@ impl Structure {
 
     /// Build progress from 0 to 1.
     pub fn progress(&self) -> f32 {
-        if self.build_ticks == 0 { 1.0 } else { 1.0 - self.building as f32 / self.build_ticks as f32 }
+        if self.build_ticks == 0 {
+            1.0
+        } else {
+            1.0 - self.building as f32 / self.build_ticks as f32
+        }
     }
 
-    pub fn new(kind: impl Into<String>, cell: Cell, foot_x: i32, foot_y: i32, walk: Walk) -> Structure {
+    pub fn new(
+        kind: impl Into<String>,
+        cell: Cell,
+        foot_x: i32,
+        foot_y: i32,
+        walk: Walk,
+    ) -> Structure {
         Structure {
             kind: kind.into(),
             cell,
@@ -187,7 +197,8 @@ impl Structure {
 
     /// Centre of the footprint, in cells (rounded towards the hotspot).
     pub fn centre(&self) -> Cell {
-        self.cell.offset(-(self.foot_x - 1) / 2, -(self.foot_y - 1) / 2)
+        self.cell
+            .offset(-(self.foot_x - 1) / 2, -(self.foot_y - 1) / 2)
     }
 
     /// Whether `cell` shares a row or column with the footprint: a straight line of fire.
@@ -199,8 +210,16 @@ impl Structure {
 
     /// Chebyshev distance from the footprint to `cell`, 0 when covered.
     pub fn distance_to(&self, cell: Cell) -> i32 {
-        let dx = if cell.x > self.cell.x { cell.x - self.cell.x } else { (self.cell.x - self.foot_x + 1 - cell.x).max(0) };
-        let dy = if cell.y > self.cell.y { cell.y - self.cell.y } else { (self.cell.y - self.foot_y + 1 - cell.y).max(0) };
+        let dx = if cell.x > self.cell.x {
+            cell.x - self.cell.x
+        } else {
+            (self.cell.x - self.foot_x + 1 - cell.x).max(0)
+        };
+        let dy = if cell.y > self.cell.y {
+            cell.y - self.cell.y
+        } else {
+            (self.cell.y - self.foot_y + 1 - cell.y).max(0)
+        };
         dx.max(dy)
     }
 
@@ -219,7 +238,10 @@ impl Structure {
     }
 
     pub fn is_adjacent(&self, cell: Cell) -> bool {
-        !self.covers(cell) && [(0, -1), (1, 0), (0, 1), (-1, 0)].iter().any(|&(dx, dy)| self.covers(cell.offset(dx, dy)))
+        !self.covers(cell)
+            && [(0, -1), (1, 0), (0, 1), (-1, 0)]
+                .iter()
+                .any(|&(dx, dy)| self.covers(cell.offset(dx, dy)))
     }
 
     pub fn blocks_walking(&self) -> bool {
@@ -228,7 +250,8 @@ impl Structure {
 
     /// Every cell of the footprint. The hotspot cell is the bottom-right one.
     pub fn cells(&self) -> impl Iterator<Item = Cell> + '_ {
-        (0..self.foot_y).flat_map(move |dy| (0..self.foot_x).map(move |dx| self.cell.offset(-dx, -dy)))
+        (0..self.foot_y)
+            .flat_map(move |dy| (0..self.foot_x).map(move |dx| self.cell.offset(-dx, -dy)))
     }
 
     pub fn covers(&self, cell: Cell) -> bool {
@@ -260,7 +283,11 @@ mod tests {
         assert_eq!(s.distance_to(Cell::new(9, 7)), 0);
         assert_eq!(s.distance_to(Cell::new(12, 7)), 3);
         assert_eq!(s.distance_to(Cell::new(5, 3)), 3);
-        assert!(s.in_line(Cell::new(20, 6)) && s.in_line(Cell::new(8, 0)) && !s.in_line(Cell::new(20, 0)));
+        assert!(
+            s.in_line(Cell::new(20, 6))
+                && s.in_line(Cell::new(8, 0))
+                && !s.in_line(Cell::new(20, 0))
+        );
         assert_eq!(s.centre(), Cell::new(8, 7));
     }
 }

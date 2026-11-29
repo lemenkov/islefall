@@ -115,7 +115,10 @@ impl TypeDef {
 
     /// First property whose key matches case-insensitively.
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.properties.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v)
+        self.properties
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v)
     }
 
     pub fn get_str(&self, key: &str) -> Option<&str> {
@@ -143,7 +146,9 @@ impl TypeDef {
 
     /// Frames of one animation, in file order.
     pub fn animation(&self, name: &str) -> impl Iterator<Item = &FrameDef> {
-        self.frames.iter().filter(move |f| f.animation.eq_ignore_ascii_case(name))
+        self.frames
+            .iter()
+            .filter(move |f| f.animation.eq_ignore_ascii_case(name))
     }
 
     /// Image files referenced, in first-use order.
@@ -167,7 +172,13 @@ pub struct ParseError {
 
 /// Parse one `.type` file.
 pub fn parse(text: &str) -> Result<TypeDef, ParseError> {
-    let mut def = TypeDef { name: String::new(), modifiers: Vec::new(), flags: Vec::new(), properties: Vec::new(), frames: Vec::new() };
+    let mut def = TypeDef {
+        name: String::new(),
+        modifiers: Vec::new(),
+        flags: Vec::new(),
+        properties: Vec::new(),
+        frames: Vec::new(),
+    };
     let mut in_block = false;
     let mut seen_typename = false;
     // A statement may span lines; it ends at ';' outside quotes.
@@ -183,24 +194,39 @@ pub fn parse(text: &str) -> Result<TypeDef, ParseError> {
         if pending.is_empty() {
             if let Some(rest) = line.strip_prefix("typename") {
                 if !rest.starts_with(char::is_whitespace) {
-                    return Err(ParseError { line: lineno, message: "expected whitespace after typename".into() });
+                    return Err(ParseError {
+                        line: lineno,
+                        message: "expected whitespace after typename".into(),
+                    });
                 }
                 let mut words = rest.split_whitespace();
-                def.name = words.next().ok_or(ParseError { line: lineno, message: "typename without a name".into() })?.to_string();
+                def.name = words
+                    .next()
+                    .ok_or(ParseError {
+                        line: lineno,
+                        message: "typename without a name".into(),
+                    })?
+                    .to_string();
                 def.modifiers = words.map(str::to_string).collect();
                 seen_typename = true;
                 continue;
             }
             if line == "{" {
                 if in_block {
-                    return Err(ParseError { line: lineno, message: "nested '{'".into() });
+                    return Err(ParseError {
+                        line: lineno,
+                        message: "nested '{'".into(),
+                    });
                 }
                 in_block = true;
                 continue;
             }
             if line == "}" {
                 if !in_block {
-                    return Err(ParseError { line: lineno, message: "'}' without '{'".into() });
+                    return Err(ParseError {
+                        line: lineno,
+                        message: "'}' without '{'".into(),
+                    });
                 }
                 in_block = false;
                 continue;
@@ -217,13 +243,22 @@ pub fn parse(text: &str) -> Result<TypeDef, ParseError> {
         }
     }
     if !pending.trim().is_empty() {
-        return Err(ParseError { line: pending_line, message: "statement without ';'".into() });
+        return Err(ParseError {
+            line: pending_line,
+            message: "statement without ';'".into(),
+        });
     }
     if in_block {
-        return Err(ParseError { line: text.lines().count(), message: "missing '}'".into() });
+        return Err(ParseError {
+            line: text.lines().count(),
+            message: "missing '}'".into(),
+        });
     }
     if !seen_typename {
-        return Err(ParseError { line: 1, message: "no typename".into() });
+        return Err(ParseError {
+            line: 1,
+            message: "no typename".into(),
+        });
     }
     Ok(def)
 }
@@ -234,27 +269,46 @@ fn statement(def: &mut TypeDef, stmt: &str, in_block: bool, line: usize) -> Resu
         return Ok(());
     }
     if in_block {
-        let (key, value) = stmt.split_once('=').ok_or(ParseError { line, message: format!("expected 'key = value', got '{stmt}'") })?;
-        def.properties.push((key.trim().to_string(), parse_value(value.trim())));
+        let (key, value) = stmt.split_once('=').ok_or(ParseError {
+            line,
+            message: format!("expected 'key = value', got '{stmt}'"),
+        })?;
+        def.properties
+            .push((key.trim().to_string(), parse_value(value.trim())));
         return Ok(());
     }
     // Frame: LABEL : flags : "file" #n [: "file" #n ...]
     let parts: Vec<&str> = split_unquoted(stmt, ':');
     if parts.len() < 3 {
-        return Err(ParseError { line, message: format!("expected a frame definition, got '{stmt}'") });
+        return Err(ParseError {
+            line,
+            message: format!("expected a frame definition, got '{stmt}'"),
+        });
     }
     let label = parts[0].trim();
-    let letters = label.chars().take_while(|c| c.is_ascii_alphabetic()).count();
+    let letters = label
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .count();
     let number = label[letters..].parse::<u32>();
     if letters == 0 || number.is_err() {
-        return Err(ParseError { line, message: format!("bad frame label '{label}'") });
+        return Err(ParseError {
+            line,
+            message: format!("bad frame label '{label}'"),
+        });
     }
     let mut images = Vec::new();
     for part in &parts[2..] {
         let part = part.trim();
-        let (file, idx) = part.rsplit_once('#').ok_or(ParseError { line, message: format!("expected '\"file\" #n', got '{part}'") })?;
+        let (file, idx) = part.rsplit_once('#').ok_or(ParseError {
+            line,
+            message: format!("expected '\"file\" #n', got '{part}'"),
+        })?;
         let file = file.trim().trim_matches('"').to_string();
-        let index = idx.trim().parse::<u32>().map_err(|_| ParseError { line, message: format!("bad frame index in '{part}'") })?;
+        let index = idx.trim().parse::<u32>().map_err(|_| ParseError {
+            line,
+            message: format!("bad frame index in '{part}'"),
+        })?;
         images.push(ImageRef { file, index });
     }
     def.frames.push(FrameDef {
@@ -347,9 +401,18 @@ AA01 : : "golem.gif" #70;
         assert_eq!(t.get("activeSound"), None);
         assert_eq!(t.frames.len(), 3);
         let f = &t.frames[1];
-        assert_eq!((f.label.as_str(), f.animation.as_str(), f.number), ("A05", "A", 5));
+        assert_eq!(
+            (f.label.as_str(), f.animation.as_str(), f.number),
+            ("A05", "A", 5)
+        );
         assert!(f.has_flag("default") && f.has_flag("GumpFrame"));
-        assert_eq!(f.image().unwrap(), &ImageRef { file: "golem.gif".into(), index: 69 });
+        assert_eq!(
+            f.image().unwrap(),
+            &ImageRef {
+                file: "golem.gif".into(),
+                index: 69
+            }
+        );
         assert_eq!(f.shadow().unwrap().file, "s_golem.gif");
         assert_eq!(t.frames[2].animation, "AA");
         assert!(t.frames[2].shadow().is_none());
@@ -360,7 +423,10 @@ AA01 : : "golem.gif" #70;
 
     #[test]
     fn empty_typeflags_and_multiline_statement() {
-        let t = parse("typename x\ntypeflags ;\n{\n a = 1\n ;\n}\nP01 : solid dirt :\n \"a.gif\" #2;\n").unwrap();
+        let t = parse(
+            "typename x\ntypeflags ;\n{\n a = 1\n ;\n}\nP01 : solid dirt :\n \"a.gif\" #2;\n",
+        )
+        .unwrap();
         assert!(t.flags.is_empty());
         assert_eq!(t.get_i64("a"), Some(1));
         assert_eq!(t.frames[0].flags, vec!["solid", "dirt"]);
@@ -383,7 +449,8 @@ AA01 : : "golem.gif" #70;
             eprintln!("NETSTORM_DIR not set; skipping real-file test");
             return;
         };
-        let a = crate::tarc::Archive::load(format!("{dir}/netstorm.tarc")).expect("load netstorm.tarc");
+        let a =
+            crate::tarc::Archive::load(format!("{dir}/netstorm.tarc")).expect("load netstorm.tarc");
         let mut n = 0;
         for (i, e) in a.entries().iter().enumerate() {
             if e.extension() != "type" {
@@ -398,7 +465,13 @@ AA01 : : "golem.gif" #70;
         let t = parse(&a.read_text(i)).unwrap();
         assert_eq!(t.get_str("theme"), Some("sun"));
         assert_eq!(t.get_i64("maxHitPoints"), Some(50));
-        assert!(t.animations().len() >= 8, "at least eight walking directions");
-        assert!(t.animation("A").all(|f| f.shadow().is_some()), "walker frames carry shadows");
+        assert!(
+            t.animations().len() >= 8,
+            "at least eight walking directions"
+        );
+        assert!(
+            t.animation("A").all(|f| f.shadow().is_some()),
+            "walker frames carry shadows"
+        );
     }
 }
