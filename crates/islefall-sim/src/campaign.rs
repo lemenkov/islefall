@@ -356,7 +356,9 @@ pub fn fort_to_map(
                 }
             }
         }
-        map.deny_salvage = m.int("denysalvage") == Some(1);
+        // Tutorial Two's header denies salvage while its lesson asks for it.
+        // The lesson the player reads wins.
+        map.deny_salvage = m.int("denysalvage") == Some(1) && !m.asks_to_salvage();
         map.deny_ascend = m.int("denyascend") == Some(1);
         map.any_capture = m.int("allowanycapture") == Some(1);
         map.tech_allowed = m.tech_allowed();
@@ -609,6 +611,32 @@ mod tests {
     }
 
     #[test]
+    fn a_salvage_lesson_overrides_the_missions_salvage_gate() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        let f = two_seat_fort();
+        let foot = |kind: &str| {
+            if kind == "dais" {
+                (7, 7)
+            } else if kind.ends_with("vortex") {
+                (8, 6)
+            } else {
+                (3, 3)
+            }
+        };
+        let lesson = Mission::parse(
+            "[Header]\ndenySalvage = 1\ntitle = \"Salvage\"\n[A.]\n<I>The tutorial will continue when you have salvaged anything.</I>\n",
+        );
+        let (m, _) = fort_to_map(&f, Some(&lesson), &cfg, "test", &foot);
+        assert!(
+            !m.deny_salvage,
+            "the lesson the player reads wins over the header"
+        );
+        let ordinary = Mission::parse("[Header]\ndenySalvage = 1\n[A.]\nHello\n");
+        let (m, _) = fort_to_map(&f, Some(&ordinary), &cfg, "test", &foot);
+        assert!(m.deny_salvage, "without such a lesson the gate holds");
+    }
+
+    #[test]
     fn the_real_tutorials_switch_their_opponents_off() {
         let Ok(dir) = std::env::var("NETSTORM_DIR") else {
             eprintln!("NETSTORM_DIR not set; skipping real-mission test");
@@ -640,6 +668,11 @@ mod tests {
             fort_to_map(&fort, Some(&mission), &cfg, &fort_name, &foot).0
         };
         let is_temple = |kind: &str| cfg.fort.temples.values().any(|t| t == kind);
+        let tutorial2 = load("tutorial2");
+        assert!(
+            !tutorial2.deny_salvage,
+            "Tutorial Two asks the player to salvage, so its lesson lifts the gate"
+        );
         let tutorial3 = load("tutorial3");
         assert!(tutorial3.opponents.is_empty(), "tutorial3 has aiOff");
         assert!(

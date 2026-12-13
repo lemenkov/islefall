@@ -172,10 +172,9 @@ Use `docs/ROADMAP.md` as the source of truth; this is only a quick orientation.
   Transport and Altar are at hand, but is still simple: it bridges, drops
   shooters and generators, and harvests. It does not use spells or air
   units, upgrade, or play defensively.
-- Campaign scripting still lacks step-triggered lesson pages and several
-  header keys (`aiAbility`, `aiCollectors`, `aiGeyserAttachments`,
-  `aiMoneyRechargeRate`, `aiNoTemple`, `moreGeysers`, `myProd`, seat
-  colours). Changing missions re-execs the process instead of rebuilding the
+- Campaign scripting still lacks the lessons' correction pages and a few
+  header keys (`moreGeysers`, seat colours, the remaining `aiAbility`
+  names). Changing missions re-execs the process instead of rebuilding the
   world in place.
 - Network play is plain TCP with no late join as a new player, no
   server-side simulation and no TLS/QUIC.

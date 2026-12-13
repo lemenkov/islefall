@@ -113,7 +113,9 @@ harvesting (see `RULES.md`). `aiNAbility` switches habits off with `!`;
 the four Islefall honours are listed there too. `myProd` starts the
 player's Workshop queue with a type. `denySalvage`, `denyAscend` and
 `allowAnyCapture` gate salvaging, raising the Altar, and capturing an
-ally's priest (who, carried to your island, is set free);
+ally's priest (who, carried to your island, is set free). Tutorial Two
+sets `denySalvage` while its text tells the player to salvage, so a page
+that explicitly says it continues after salvaging lifts that gate.
 `techAllowed = "deny;all;allow;a;b"` limits what may be placed. `[Init]`
 may carry `<$ViewSpot,(x`x`y)>`, where the view opens.
 
@@ -121,5 +123,16 @@ The text's triggers: a section `[@120]` is shown 120 seconds into play;
 `[AiNTempleDead]`, `[AiNTempleHalf]`, `[AiNPriestCaptured]`,
 `[AiNPriestSaved]` and `[AiNPriestDead]` are shown when that happens to
 seat N, and one carrying `[Succeeded]` or `[Failed]` as well decides
-the mission instead. Not read yet: the rest of `aiNAbility`'s names,
+the mission instead.
+
+The lessons add their own step machine, keyed by `tutorialNumber`. A page
+that says "The tutorial will continue when..." turns itself once the
+simulation reports the step: three bridge pieces for "a few", a bridge
+touching the Geyser's island, a crystal brought home, a Temple, Workshop
+or Altar newly built, a type put into production, a priest stunned,
+captured or sacrificed, a hostile shot landing on the Stone Tower, or a
+click on the named Temple or Whirlibase. `crates/islefall/src/lessons.rs`
+holds the table; the page's buttons still work. Not read yet: the lessons'
+correction pages (`NoBridgeYet`, `NotVortex`, `NotFactory`,
+`VortexDestroyed`, `FactoryDestroyed`), the rest of `aiNAbility`'s names,
 `moreGeysers` and the seats' colours.

@@ -48,6 +48,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod fire;
+mod lessons;
 mod shatter;
 mod sprites;
 mod start;
@@ -722,6 +723,9 @@ struct Campaign {
     fired: std::collections::BTreeSet<String>,
     /// The page a trigger chose for the verdict, over the plain one.
     verdict_page: Option<String>,
+    /// The tutorial's own step machine: the pages that turn by themselves
+    /// once the player has done what they ask.
+    lessons: lessons::LessonWatch,
 }
 
 impl Campaign {
@@ -824,6 +828,10 @@ impl Campaign {
                 ))
             });
         let first = mission.pages().into_iter().next();
+        let tutorial = mission
+            .int("tutorialnumber")
+            .unwrap_or(0)
+            .clamp(0, u8::MAX as i64) as u8;
         // Said before the game's log is up, so said plainly.
         eprintln!(
             "islefall: mission {stem} ({}) on {fort}; {} of {} missions done",
@@ -845,7 +853,15 @@ impl Campaign {
             begun_tick: None,
             fired: Default::default(),
             verdict_page: None,
+            lessons: lessons::LessonWatch::new(tutorial),
         })
+    }
+
+    /// The lettered page after `page`, if the text has one.
+    fn page_after(&self, page: &str) -> Option<String> {
+        let pages = self.mission.pages();
+        let at = pages.iter().position(|p| p.eq_ignore_ascii_case(page))?;
+        pages.get(at + 1).cloned()
     }
 
     /// The mission after this one in the chapters' order.
@@ -1000,6 +1016,23 @@ fn campaign_panel(
         } else {
             CampaignView::Missions
         };
+    }
+    // A lesson's pages turn themselves once the player has done the step.
+    // The missions list and the verdict stay put.
+    if !c.judged && matches!(&c.view, CampaignView::Closed | CampaignView::Page(_)) {
+        if let CampaignView::Page(page) = &c.view {
+            c.lessons.show(page);
+        }
+        if let Some(w) = sim.world.as_ref() {
+            if c.lessons
+                .update(w, player.id, &happenings.0, player.seen_structure)
+            {
+                let next = c.lessons.page().and_then(|p| c.page_after(p));
+                if let Some(next) = next {
+                    c.view = CampaignView::Page(next);
+                }
+            }
+        }
     }
     // The verdict, once.
     if !c.judged {
@@ -1837,6 +1870,9 @@ struct Player {
     selected: usize,
     /// Which player this machine is: 0 alone, whatever the server says online.
     id: u8,
+    /// The last structure clicked, for the lessons that ask the player to
+    /// look at a Temple or a Whirlibase.
+    seen_structure: Option<lessons::StructureSeen>,
 }
 
 #[derive(Resource)]
@@ -2179,6 +2215,7 @@ fn main() {
         tool: Tool::Empty,
         selected: 0,
         id: 0,
+        seen_structure: None,
     })
     .insert_resource(Viewer {
         type_index: 0,
@@ -4776,6 +4813,16 @@ fn mouse_actions(
         return;
     }
     if left {
+        // A lesson may ask the player to click a Temple or a Whirlibase.
+        player.seen_structure =
+            w.structure_at(cell)
+                .filter(|s| s.complete())
+                .map(|s| lessons::StructureSeen {
+                    owner: s.owner,
+                    produces_energy: s.produces.is_some(),
+                    launches: s.launches.is_some(),
+                    tick: w.tick,
+                });
         let sel = player.selected;
         // Selecting is local; everything else is a command.
         let me = player.id;

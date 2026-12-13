@@ -266,6 +266,16 @@ impl Mission {
             .map(|(n, b)| (n.clone(), Mission::page_of(b)))
     }
 
+    /// Whether a lesson explicitly promises to continue after the player
+    /// salvages. Tutorial Two does, although its header also sets
+    /// `denySalvage`: the lesson the player reads wins over that gate.
+    pub fn asks_to_salvage(&self) -> bool {
+        self.sections.iter().any(|(_, body)| {
+            body.to_ascii_lowercase()
+                .contains("continue when you have salvaged")
+        })
+    }
+
     /// The pages shown so many seconds into play: `[@120]` sections.
     pub fn timed_pages(&self) -> Vec<(u64, String)> {
         self.sections
@@ -506,6 +516,19 @@ mod tests {
         assert!(
             m.result(true).unwrap().marks_done && !a.marks_done,
             "the page with the Config line finishes the mission"
+        );
+    }
+
+    #[test]
+    fn a_lesson_that_asks_for_salvage_is_recognised() {
+        let asked = Mission::parse(
+            "[A.]\n<I>The tutorial will continue when you have salvaged anything.</I>\n",
+        );
+        assert!(asked.asks_to_salvage());
+        let passing = Mission::parse("[A.]\nYou may salvage the Workshop if you need room.\n");
+        assert!(
+            !passing.asks_to_salvage(),
+            "a passing mention is not a lesson step"
         );
     }
 }

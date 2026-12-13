@@ -4,7 +4,7 @@ Where Islefall stands and where it goes next. The rules a feature follows
 are in `RULES.md`; how to change them is in `MODDING.md`; the network
 design is in `NETWORK.md`. Dates are when the work landed.
 
-## What works (November 2026)
+## What works (December 2026)
 
 **Data.** Every original file the game needs is read at run time from a
 NetStorm installation: the sprite cache and palettes, the `netstorm.tarc`
@@ -40,8 +40,9 @@ rejoining a running game under the same name.
 **Campaign.** The chapters and missions are read from the archive; a
 mission loads its scenario with the money, Knowledge and production its
 header grants, gives the computer players the habits that header names,
-opens on its briefing, turns its pages, judges the end by the High
-Priests and offers the next mission, remembering what is done.
+opens on its briefing, turns its pages (the tutorials when the player
+does the step), judges the end by the High Priests and offers the next
+mission, remembering what is done.
 
 **Project.** Apache-2.0 code, CC-BY-4.0 content, REUSE-compliant, an
 emblem, and over a hundred and fifty tests across the crates.
@@ -61,10 +62,11 @@ In the order that changes the game most.
    targets, their collectors, geyser attachments, Storm Power recharge,
    bridge pace and ability switches, `aiOff`, `aiNoTemple`, `myProd`,
    `techAllowed`, `denySalvage` and `denyAscend` are in (see
-   `FORT.md`). Still to do: lessons whose pages turn when the player
-   has done the step, the remaining `aiAbility` names, `moreGeysers` and
-   the seats' colours. A mission also restarts the game; loading one in
-   place needs the world torn down and built again.
+   `FORT.md`). The tutorials' pages now turn when their step is done;
+   still to do are the lessons' correction pages, the remaining
+   `aiAbility` names, `moreGeysers` and the seats' colours. A mission
+   also restarts the game; loading one in place needs the world torn
+   down and built again.
 3. **Late joining.** A player may only come back under a name that
    left. Joining a running game as a new player needs a free slot, a
    home island and Storm Power for them.
