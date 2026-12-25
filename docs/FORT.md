@@ -110,7 +110,11 @@ of its Transports harvest, `aiNGeyserAttachments` makes it bridge to that
 many geysers first, `aiNBridgeDrawRate` lays one bridge piece every so
 many moves, and `aiNMoneyRechargeRate` gives it Storm Power without
 harvesting (see `RULES.md`). `aiNAbility` switches habits off with `!`;
-the four Islefall honours are listed there too. `myProd` starts the
+the names and what each does are listed there too. `aiNColor` picks the
+seat's emblem (`fringe.colour_frames`), the seats without one taking the
+colours left. `moreGeysers = 1` lets geyser islands rise during play; a
+mission that does not say is read as 0, though one file's comment ("dont
+add anymore geysers") hints that the original's default was the other way. `myProd` starts the
 player's Workshop queue with a type. `denySalvage`, `denyAscend` and
 `allowAnyCapture` gate salvaging, raising the Altar, and capturing an
 ally's priest (who, carried to your island, is set free). Tutorial Two
@@ -132,7 +136,17 @@ touching the Geyser's island, a crystal brought home, a Temple, Workshop
 or Altar newly built, a type put into production, a priest stunned,
 captured or sacrificed, a hostile shot landing on the Stone Tower, or a
 click on the named Temple or Whirlibase. `crates/islefall/src/lessons.rs`
-holds the table; the page's buttons still work. Not read yet: the lessons'
-correction pages (`NoBridgeYet`, `NotVortex`, `NotFactory`,
-`VortexDestroyed`, `FactoryDestroyed`), the rest of `aiNAbility`'s names,
-`moreGeysers` and the seats' colours.
+holds the table; the page's buttons still work. The first lesson's
+scrolling page waits for `F4`, which takes you home while it is on show
+(and switches the generated art at any other time).
+
+Beside its pages a lesson has corrections, remarks that leave the lesson
+where it was: `[NoBridgeYet]` when a bridge piece is picked up while the
+page is about scrolling, `[NotFactory]` when the Temple is clicked where
+the Workshop is wanted, and `[VortexDestroyed]` and `[FactoryDestroyed]`
+when the player's own Temple or Workshop falls, in any mission that has
+the section. When the original showed each is inferred from its name and
+text. `[NotVortex]` repeats `[NotFactory]` word for word and is not used.
+
+Not honoured yet: `aiNSalvageChance` and `aiNStuffRefreshRate`, whose
+meaning no text explains.

@@ -180,6 +180,7 @@ pub fn skirmish(
     let (fw, fh) = (g.fortress[0], g.fortress[1]);
     let mut map = MapDef {
         name: format!("Skirmish {seed}"),
+        more_geysers: true,
         start_power: g.start_power,
         camera: [centre.x, centre.y],
         ..MapDef::default()

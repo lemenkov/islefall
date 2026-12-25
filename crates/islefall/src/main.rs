@@ -727,6 +727,8 @@ struct Campaign {
     /// The tutorial's own step machine: the pages that turn by themselves
     /// once the player has done what they ask.
     lessons: lessons::LessonWatch,
+    /// The page shown last, for `F1`.
+    last_page: Option<String>,
 }
 
 impl Campaign {
@@ -815,32 +817,33 @@ impl Campaign {
         let chapters = islefall_data::campaign::chapters(&install.archive, difficulty);
         let done = Campaign::read_done();
         let stem = named.or_else(|| chapters.iter().flat_map(|c| &c.missions).map(|e| e.mission.clone()).find(|m| !done.contains(m))).unwrap_or_else(|| fail("the campaign is finished: every mission is done (ISLEFALL_MISSION=<name> replays one)"));
-        let mission = islefall_data::mission::Mission::load(&install.archive, &stem)
-            .unwrap_or_else(|| {
-                fail(format!(
-                    "no mission {stem}.english in the archive; `fortdump campaign` lists them"
-                ))
-            });
+        let campaign = Campaign::open(install, &stem, chapters, done).unwrap_or_else(|e| fail(e));
+        // Said before the game's log is up, so said plainly.
+        eprintln!("islefall: {}", campaign.said());
+        Some(campaign)
+    }
+
+    /// A mission from the archive, on its first page.
+    fn open(
+        install: &Installation,
+        stem: &str,
+        chapters: Vec<islefall_data::campaign::Chapter>,
+        done: std::collections::BTreeSet<String>,
+    ) -> Result<Campaign, String> {
+        let stem = stem.to_ascii_lowercase();
+        let mission =
+            islefall_data::mission::Mission::load(&install.archive, &stem).ok_or_else(|| {
+                format!("no mission {stem}.english in the archive; `fortdump campaign` lists them")
+            })?;
         let fort = mission
             .fort_name(&stem, &install.archive)
-            .unwrap_or_else(|| {
-                fail(format!(
-                    "mission {stem} names no scenario the archive holds"
-                ))
-            });
+            .ok_or_else(|| format!("mission {stem} names no scenario the archive holds"))?;
         let first = mission.pages().into_iter().next();
         let tutorial = mission
             .int("tutorialnumber")
             .unwrap_or(0)
             .clamp(0, u8::MAX as i64) as u8;
-        // Said before the game's log is up, so said plainly.
-        eprintln!(
-            "islefall: mission {stem} ({}) on {fort}; {} of {} missions done",
-            mission.get("title").unwrap_or(""),
-            done.len(),
-            chapters.iter().map(|c| c.missions.len()).sum::<usize>()
-        );
-        Some(Campaign {
+        Ok(Campaign {
             stem,
             fort,
             mission,
@@ -855,7 +858,23 @@ impl Campaign {
             fired: Default::default(),
             verdict_page: None,
             lessons: lessons::LessonWatch::new(tutorial),
+            last_page: None,
         })
+    }
+
+    /// The mission in a line, for the log.
+    fn said(&self) -> String {
+        format!(
+            "mission {} ({}) on {}; {} of {} missions done",
+            self.stem,
+            self.mission.get("title").unwrap_or(""),
+            self.fort,
+            self.done.len(),
+            self.chapters
+                .iter()
+                .map(|c| c.missions.len())
+                .sum::<usize>()
+        )
     }
 
     /// The lettered page after `page`, if the text has one.
@@ -878,29 +897,86 @@ impl Campaign {
     }
 }
 
-/// Start the game again on another mission: the world is built once at
-/// start-up, so a new mission is a new process in this one's place.
-fn restart_on(mission: &str) -> ! {
-    let exe = std::env::current_exe()
-        .unwrap_or_else(|e| fail(format!("cannot find the game's own program: {e}")));
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(std::env::args_os().skip(1))
-        .env("ISLEFALL_MISSION", mission)
-        .env_remove("ISLEFALL_MAP")
-        .env_remove("ISLEFALL_SCREENSHOT");
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        let e = cmd.exec();
-        fail(format!("cannot start {mission}: {e}"));
+/// The mission to change to before the next frame is drawn.
+#[derive(Resource, Default)]
+struct NextMission(Option<String>);
+
+/// Take this mission's world down and build another in its place. Runs
+/// before the frame's other systems, so none of them sees half of each.
+fn change_mission(
+    mut commands: Commands,
+    mut wanted: ResMut<NextMission>,
+    mut data: ResMut<GameData>,
+    mut state: ResMut<CampaignState>,
+    mut sim: ResMut<Sim>,
+    mut rec: ResMut<Recording>,
+    mut player: ResMut<Player>,
+    mut viewer: ResMut<Viewer>,
+    mut status: ResMut<Status>,
+    mut islands: ResMut<IslandsDrawn>,
+    mut landed: ResMut<Landed>,
+    mut happenings: ResMut<Happenings>,
+    // Every picture and sound of the old world; the sky stays.
+    pictures: Query<Entity, (Or<(With<Sprite>, With<Text2d>)>, Without<SkyLayer>)>,
+    loops: Query<Entity, (With<ObjectLoop>, Without<Sprite>)>,
+    mut cameras: Query<&mut Transform, With<WorldCamera>>,
+) {
+    let Some(stem) = wanted.0.take() else { return };
+    if rec.net.is_some() {
+        status.say("the mission cannot be changed in a network game".into());
+        return;
     }
-    #[cfg(not(unix))]
-    {
-        match cmd.spawn() {
-            Ok(_) => std::process::exit(0),
-            Err(e) => fail(format!("cannot start {mission}: {e}")),
+    let Some(old) = state.0.as_ref() else { return };
+    let opened = Campaign::open(&data.install, &stem, old.chapters.clone(), old.done.clone())
+        .and_then(|c| {
+            let map = starting_map(
+                &data.data_dir,
+                &data.cfg,
+                &data.scripts,
+                &data.install,
+                &c.fort,
+                Some(&c.mission),
+            )?;
+            Ok((c, map))
+        });
+    let (campaign, map) = match opened {
+        Ok(both) => both,
+        Err(e) => {
+            status.say(format!("cannot start {stem}: {e}"));
+            return;
         }
+    };
+    for e in pictures.iter().chain(&loops) {
+        commands.entity(e).despawn();
     }
+    *islands = IslandsDrawn::default();
+    landed.0.clear();
+    happenings.0.clear();
+    data.map = map;
+    let (world, ais) = build_world(&data);
+    for mut camera in &mut cameras {
+        let centre = world::cell_to_world(data.map.camera_cell(), data.grid());
+        camera.translation = centre.extend(camera.translation.z);
+    }
+    rec.undo.clear();
+    rec.ai_state = islefall_sim::ai::encode_ais(&ais);
+    rec.replay = None;
+    if let Some((_, replay)) = rec.record.as_mut() {
+        *replay = Replay {
+            map: campaign.fort.clone(),
+            commands: Vec::new(),
+        };
+    }
+    sim.world = Some(world);
+    sim.ais = ais;
+    sim.generation += 1;
+    *player = Player {
+        id: player.id,
+        ..Player::new()
+    };
+    viewer.paused = campaign.waits();
+    status.say(campaign.said());
+    state.0 = Some(campaign);
 }
 
 #[derive(Component)]
@@ -925,14 +1001,14 @@ fn campaign_panel(
     keys: Res<ButtonInput<KeyCode>>,
     mut state: ResMut<CampaignState>,
     mut viewer: ResMut<Viewer>,
+    mut next_mission: ResMut<NextMission>,
     sim: Res<Sim>,
-    player: Res<Player>,
+    mut player: ResMut<Player>,
     data: Res<GameData>,
     panels: Query<Entity, With<CampaignPanel>>,
     clicks: Query<(&Interaction, &CampaignButton), Changed<Interaction>>,
     happenings: Res<Happenings>,
-    mut shown: Local<Option<CampaignView>>,
-    mut last_page: Local<Option<String>>,
+    mut shown: Local<Option<(u64, CampaignView)>>,
 ) {
     let Some(c) = state.0.as_mut() else { return };
     // What the mission's text watches for: an ally's or enemy's Temple
@@ -944,6 +1020,20 @@ fn campaign_panel(
         }
         let mut tags: Vec<String> = Vec::new();
         for e in &happenings.0 {
+            // A lesson may have a word to say when your own buildings fall.
+            if e.what == islefall_sim::EventKind::Destroyed && e.owner == player.id && !c.judged {
+                let rules = data.rules(&e.kind);
+                let page = if rules.is_temple {
+                    "[vortexdestroyed]"
+                } else if rules.is_workshop {
+                    "[factorydestroyed]"
+                } else {
+                    ""
+                };
+                if c.mission.page(page).is_some() {
+                    c.view = CampaignView::Page(page.into());
+                }
+            }
             let Some(&n) = data.map.numbers.get(&e.owner) else {
                 continue;
             };
@@ -996,14 +1086,14 @@ fn campaign_panel(
             CampaignButton::Open(page) => c.view = CampaignView::Page(page.to_ascii_lowercase()),
             CampaignButton::Close => c.view = CampaignView::Closed,
             CampaignButton::Missions => c.view = CampaignView::Missions,
-            CampaignButton::Begin(m) => restart_on(m),
+            CampaignButton::Begin(m) => next_mission.0 = Some(m.clone()),
             CampaignButton::Leave => std::process::exit(0),
         }
     }
     if keys.just_pressed(KeyCode::F1) {
         c.view = match (
             &c.view,
-            last_page
+            c.last_page
                 .clone()
                 .or_else(|| c.mission.pages().into_iter().next()),
         ) {
@@ -1023,6 +1113,18 @@ fn campaign_panel(
     if !c.judged && matches!(&c.view, CampaignView::Closed | CampaignView::Page(_)) {
         if let CampaignView::Page(page) = &c.view {
             c.lessons.show(page);
+        }
+        let holding = matches!(player.tool, Tool::Bridge(..));
+        if let Some(page) = c
+            .lessons
+            .correction(player.id, player.seen_structure, holding)
+        {
+            if c.mission.page(page).is_some() {
+                if holding {
+                    player.tool = Tool::Empty;
+                }
+                c.view = CampaignView::Page(page.into());
+            }
         }
         if let Some(w) = sim.world.as_ref() {
             if c.lessons
@@ -1056,16 +1158,20 @@ fn campaign_panel(
         }
     }
     if let CampaignView::Page(p) = &c.view {
-        *last_page = Some(p.clone());
+        // A correction is a remark on the lesson, not a page to return to.
+        if lessons::is_lettered(p) || c.last_page.is_none() {
+            c.last_page = Some(p.clone());
+        }
         // A lesson has no enemy to beat: reaching the page that says so finishes it.
         if !c.done.contains(&c.stem) && c.mission.page(p).is_some_and(|page| page.marks_done) {
             c.mark_done();
         }
     }
-    if shown.as_ref() == Some(&c.view) {
+    let now = Some((sim.generation, c.view.clone()));
+    if *shown == now {
         return;
     }
-    *shown = Some(c.view.clone());
+    *shown = now;
     if c.view == CampaignView::Closed {
         c.begun = true;
     }
@@ -1109,6 +1215,12 @@ fn campaign_panel(
                 });
                 if let Some(f) = forward.filter(|_| !tells_forward) {
                     buttons.push(("Next page".into(), CampaignButton::Open(f)));
+                }
+                if let Some(lesson) = c.lessons.page().filter(|_| !lessons::is_lettered(name)) {
+                    buttons.push((
+                        "Back to the lesson".into(),
+                        CampaignButton::Open(lesson.to_string()),
+                    ));
                 }
                 if !buttons
                     .iter()
@@ -1268,7 +1380,7 @@ fn campaign_panel(
 /// the rock generator. It starts as the rules say; `F4` switches all the
 /// generated art while playing and `F3` the undersides alone, redrawing
 /// the islands.
-#[derive(Resource)]
+#[derive(Resource, Clone, Copy, PartialEq)]
 struct ArtMode {
     generated: bool,
     /// The same for the ground; `F4` switches it.
@@ -1282,16 +1394,11 @@ struct ArtMode {
 }
 
 fn art_toggle(
-    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     mut mode: ResMut<ArtMode>,
-    sim: Res<Sim>,
     data: Res<GameData>,
+    campaign: Res<CampaignState>,
     mut status: ResMut<Status>,
-    mut lib: ResMut<ShapeLibrary>,
-    mut images: ResMut<Assets<Image>>,
-    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
-    tiles: Query<(Entity, &TerrainTile)>,
 ) {
     if keys.just_pressed(KeyCode::F6) {
         mode.blast = !mode.blast;
@@ -1317,12 +1424,13 @@ fn art_toggle(
     }
     let (rock, ground) = (
         keys.just_pressed(KeyCode::F3),
-        keys.just_pressed(KeyCode::F4),
+        // While a lesson asks for F4 to go home, that is what it does.
+        keys.just_pressed(KeyCode::F4)
+            && !campaign.0.as_ref().is_some_and(|c| c.lessons.wants_home()),
     );
     if !rock && !ground {
         return;
     }
-    let Some(w) = sim.world.as_ref() else { return };
     if rock {
         mode.generated = !mode.generated;
     }
@@ -1335,10 +1443,43 @@ fn art_toggle(
         mode.blast = mode.ground && data.cfg.effects.generated_blast;
         mode.islets = mode.ground && data.cfg.fringe.generated_islets;
     }
-    for (e, t) in &tiles {
-        if !t.platform {
-            commands.entity(e).despawn();
+    let which = |on: bool| if on { "generated" } else { "the original's" };
+    status.say(format!("ground: {}, undersides: {}, flames: {} (F4 switches all, F3 the undersides alone, F6 the explosions)", which(mode.ground), which(mode.generated), if mode.fire { "drawn" } else { "specks" }));
+}
+
+/// How many of the world's islands have their picture, and under which art.
+#[derive(Resource, Default)]
+struct IslandsDrawn {
+    count: usize,
+    art: Option<(bool, bool)>,
+}
+
+/// Draw the natural islands: all of them at the start and when the art is
+/// switched, only the new one when a geyser island rises.
+fn sync_islands(
+    mut commands: Commands,
+    sim: Res<Sim>,
+    data: Res<GameData>,
+    mode: Res<ArtMode>,
+    mut drawn: ResMut<IslandsDrawn>,
+    mut lib: ResMut<ShapeLibrary>,
+    mut images: ResMut<Assets<Image>>,
+    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+    tiles: Query<(Entity, &TerrainTile)>,
+) {
+    let w = sim.world();
+    let art = Some((mode.generated, mode.ground));
+    if drawn.count == w.islands.len() && drawn.art == art {
+        return;
+    }
+    // Fewer than drawn: a snapshot or an undo from before the last one rose.
+    if drawn.art != art || drawn.count > w.islands.len() {
+        for (e, t) in &tiles {
+            if !t.platform {
+                commands.entity(e).despawn();
+            }
         }
+        drawn.count = 0;
     }
     let mut cfg = data.cfg.clone();
     cfg.fringe.generated = mode.generated;
@@ -1347,7 +1488,7 @@ fn art_toggle(
         .install
         .palette(&data.palette)
         .expect("palette checked at start-up");
-    for (i, island) in w.islands.iter().enumerate() {
+    for (i, island) in w.islands.iter().enumerate().skip(drawn.count) {
         let theme = w.island_themes.get(i).copied().unwrap_or(Theme::Sun);
         let owned = w.island_owners.get(i).is_some_and(|o| o.is_some());
         world::spawn_island(
@@ -1364,8 +1505,35 @@ fn art_toggle(
             &cfg,
         );
     }
-    let which = |on: bool| if on { "generated" } else { "the original's" };
-    status.say(format!("ground: {}, undersides: {}, flames: {} (F4 switches all, F3 the undersides alone, F6 the explosions)", which(mode.ground), which(mode.generated), if mode.fire { "drawn" } else { "specks" }));
+    drawn.count = w.islands.len();
+    drawn.art = art;
+}
+
+/// The first lesson's "hit F4 to return to your island".
+fn lesson_home(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut state: ResMut<CampaignState>,
+    sim: Res<Sim>,
+    data: Res<GameData>,
+    player: Res<Player>,
+    mut cameras: Query<&mut Transform, With<WorldCamera>>,
+) {
+    let Some(c) = state.0.as_mut() else { return };
+    if !keys.just_pressed(KeyCode::F4) || !c.lessons.wants_home() {
+        return;
+    }
+    let w = sim.world();
+    let home = w
+        .structures
+        .iter()
+        .find(|s| s.is_altar && s.owner == player.id)
+        .map(|s| s.centre())
+        .unwrap_or(data.map.camera_cell());
+    for mut camera in &mut cameras {
+        let at = cell_to_world(home, data.grid());
+        camera.translation = at.extend(camera.translation.z);
+    }
+    c.lessons.went_home();
 }
 
 /// The wait before an online game: who has joined and who is ready.
@@ -1878,6 +2046,18 @@ struct Player {
     inspected: Option<u32>,
 }
 
+impl Player {
+    fn new() -> Player {
+        Player {
+            tool: Tool::Empty,
+            selected: 0,
+            id: 0,
+            seen_structure: None,
+            inspected: None,
+        }
+    }
+}
+
 #[derive(Resource)]
 struct Viewer {
     /// Index into [`SHAPE_ORDER`].
@@ -2053,7 +2233,7 @@ fn main() {
         Some(c) => c.fort.clone(),
         None => std::env::var("ISLEFALL_MAP").unwrap_or_else(|_| "demo".into()),
     };
-    let mut map = load_map(
+    let map = starting_map(
         &data,
         &cfg,
         &scripts,
@@ -2062,17 +2242,6 @@ fn main() {
         campaign.as_ref().map(|c| &c.mission),
     )
     .unwrap_or_else(|e| fail(e));
-    // A purse of your own choosing, whatever the map or mission grants.
-    if let Some(power) = std::env::var("ISLEFALL_POWER")
-        .ok()
-        .and_then(|p| p.trim().parse::<i32>().ok())
-    {
-        info!(
-            "starting with {power} Storm Power instead of {}",
-            map.start_power
-        );
-        map.start_power = power;
-    }
     if let Ok(out) = std::env::var("ISLEFALL_MAP_EXPORT") {
         match std::fs::write(&out, map.to_toml()) {
             Ok(()) => info!("wrote the map as {out}"),
@@ -2207,13 +2376,7 @@ fn main() {
     .init_resource::<Sim>()
     .init_resource::<Status>()
     .insert_resource(recording)
-    .insert_resource(Player {
-        tool: Tool::Empty,
-        selected: 0,
-        id: 0,
-        seen_structure: None,
-        inspected: None,
-    })
+    .insert_resource(Player::new())
     .insert_resource(Viewer {
         type_index: 0,
         animation: 0,
@@ -2326,6 +2489,20 @@ fn main() {
             .run_if(resource_equals(Mode::Island)),
     )
     .init_resource::<Landed>()
+    .init_resource::<IslandsDrawn>()
+    .init_resource::<NextMission>()
+    .add_systems(
+        PreUpdate,
+        change_mission.run_if(resource_equals(Mode::Island)),
+    )
+    .add_systems(
+        Update,
+        (
+            sync_islands,
+            lesson_home.after(art_toggle).before(campaign_panel),
+        )
+            .run_if(resource_equals(Mode::Island)),
+    )
     .init_resource::<Happenings>()
     .init_resource::<MinimapFrame>()
     .add_systems(
@@ -3239,14 +3416,10 @@ fn setup(
     commands.insert_resource(Solid(white));
     match *mode {
         Mode::Island => {
-            setup_map(
-                &mut commands,
-                &data,
-                &mut sim,
-                &mut lib,
-                &mut images,
-                &mut layouts,
-            );
+            let (world, ais) = build_world(&data);
+            sim.world = Some(world);
+            sim.ais = ais;
+            spawn_camera(&mut commands, &data);
             spawn_sky(&mut commands, &data, &mut images);
             spawn_sidebar(&mut commands, &data, &mut lib, &mut images, &mut layouts);
             commands.spawn((
@@ -3291,6 +3464,30 @@ fn zoomed_projection(zoom: f32) -> Projection {
         scale: 1.0 / zoom.max(0.1),
         ..OrthographicProjection::default_2d()
     })
+}
+
+/// The map to play, with `ISLEFALL_POWER` a purse of your own choosing
+/// whatever the map or mission grants.
+fn starting_map(
+    data: &Path,
+    cfg: &Config,
+    scripts: &Scripts,
+    install: &Installation,
+    name: &str,
+    mission: Option<&islefall_data::mission::Mission>,
+) -> Result<MapDef, String> {
+    let mut map = load_map(data, cfg, scripts, install, name, mission)?;
+    if let Some(power) = std::env::var("ISLEFALL_POWER")
+        .ok()
+        .and_then(|p| p.trim().parse::<i32>().ok())
+    {
+        info!(
+            "starting with {power} Storm Power instead of {}",
+            map.start_power
+        );
+        map.start_power = power;
+    }
+    Ok(map)
 }
 
 /// The map named by `ISLEFALL_MAP`: a file in `maps/`, a made-up one, or
@@ -3371,20 +3568,10 @@ fn load_map(
     Ok(map)
 }
 
-/// Build the scene from the map file. The layout is free and needs no
-/// Energy; costs and Energy apply once it stands.
-fn setup_map(
-    commands: &mut Commands,
-    data: &GameData,
-    sim: &mut Sim,
-    lib: &mut ShapeLibrary,
-    images: &mut Assets<Image>,
-    layouts: &mut Assets<TextureAtlasLayout>,
-) {
-    let install = &data.install;
-    let palette = install
-        .palette(&data.palette)
-        .expect("palette checked at start-up");
+/// Build the world and its opponents from the map. The layout is free and
+/// needs no Energy; costs and Energy apply once it stands.
+fn build_world(data: &GameData) -> (World, Vec<Ai>) {
+    let mut ais = Vec::new();
     let mut w = World::new(data.cfg.clone());
     for (stem, def) in &data.install.types {
         if TypeRules::from_type(def, &data.cfg, &data.scripts).is_ok() {
@@ -3408,19 +3595,6 @@ fn setup_map(
             island.remove(map::cell(*c));
         }
         let theme = Theme::parse(&isl.theme).unwrap_or(Theme::Sun);
-        world::spawn_island(
-            commands,
-            install,
-            lib,
-            palette,
-            images,
-            layouts,
-            &island,
-            theme,
-            false,
-            isl.owner.is_some(),
-            &data.cfg,
-        );
         match isl.owner {
             Some(owner) => w.push_island(island, owner),
             None => w.push_neutral_island(island),
@@ -3552,6 +3726,7 @@ fn setup_map(
     w.deny_salvage = data.map.deny_salvage;
     w.deny_ascend = data.map.deny_ascend;
     w.any_capture = data.map.any_capture;
+    w.more_geysers = data.map.more_geysers;
     w.tech_allowed = data
         .map
         .tech_allowed
@@ -3619,11 +3794,22 @@ fn setup_map(
             let slot = op.owner as usize % data.cfg.sim.max_players;
             w.powers[slot] = p;
         }
-        sim.ais.push(ai);
+        ais.push(ai);
     }
+    info!(
+        "map {}: {} islands, {} structures, {} bridge cells, {} Storm Power, {} opponents",
+        data.map.name,
+        w.islands.len(),
+        w.structures.len(),
+        w.bridges.len(),
+        w.storm_power(),
+        ais.len()
+    );
+    (w, ais)
+}
 
-    let mut centre = w.cfg.grid.clone();
-    let _ = &mut centre;
+/// The camera over the map's starting cell, or `ISLEFALL_CAMERA`.
+fn spawn_camera(commands: &mut Commands, data: &GameData) {
     let mut cam = data.map.camera_cell();
     if let Ok(spec) = std::env::var("ISLEFALL_CAMERA") {
         if let Some((x, y)) = spec
@@ -3645,16 +3831,6 @@ fn setup_map(
         WorldCamera,
         IsDefaultUiCamera,
     ));
-    info!(
-        "map {}: {} islands, {} structures, {} bridge cells, {} Storm Power, {} opponents",
-        data.map.name,
-        w.islands.len(),
-        w.structures.len(),
-        w.bridges.len(),
-        w.storm_power(),
-        sim.ais.len()
-    );
-    sim.world = Some(w);
 }
 
 /// World position of a unit's feet: cells to source pixels, y flipped.
@@ -5620,13 +5796,14 @@ fn sync_bridges(
     existing: Query<(Entity, &BridgeTile, &Sprite, &Anchor, &Transform)>,
     art: Option<Res<fire::FireArt>>,
     mut rng: Local<Option<Pcg32>>,
-    mut seen: Local<Option<u64>>,
+    mut seen: Local<Option<(u64, u64)>>,
 ) {
     let w = sim.world();
-    if *seen == Some(w.bridge_version) {
+    let now = Some((sim.generation, w.bridge_version));
+    if *seen == now {
         return;
     }
-    *seen = Some(w.bridge_version);
+    *seen = now;
     let rng = rng.get_or_insert_with(|| Pcg32::seed_from_u64(0x7A3D_1F0B_9C4E_5D21));
     for (e, tile, sprite, anchor, tf) in &existing {
         // A cell that fell breaks up on its way down.
@@ -5671,13 +5848,14 @@ fn sync_structures(
     mut images: ResMut<Assets<Image>>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut existing: Query<(Entity, &world::StructureKey, &mut StructureSprite)>,
-    mut seen: Local<Option<u64>>,
+    mut seen: Local<Option<(u64, u64)>>,
 ) {
     let w = sim.world();
-    if *seen == Some(w.structure_version) {
+    let now = Some((sim.generation, w.structure_version));
+    if *seen == now {
         return;
     }
-    *seen = Some(w.structure_version);
+    *seen = now;
     // Sprites of structures still standing with the same look stay, so a
     // turret keeps its bearing and a burning shell its flames; the rest go,
     // and structures without a sprite get one.
@@ -5732,6 +5910,11 @@ fn stalled_shells(
     let w = sim.world();
     if w.tick == *last_tick {
         return;
+    }
+    if w.tick < *last_tick {
+        // Another world, or an earlier one: its shells have not been told of.
+        waiting.clear();
+        told.clear();
     }
     *last_tick = w.tick;
     let grace = data.cfg.ticks(data.cfg.construction.stall_seconds);
@@ -6025,13 +6208,14 @@ fn sync_platforms(
     art: Option<Res<fire::FireArt>>,
     mode: Res<ArtMode>,
     mut rng: Local<Option<Pcg32>>,
-    mut seen: Local<Option<(u64, bool)>>,
+    mut seen: Local<Option<(u64, u64, bool)>>,
 ) {
     let w = sim.world();
-    if *seen == Some((w.terrain_version, mode.islets)) {
+    let now = Some((sim.generation, w.terrain_version, mode.islets));
+    if *seen == now {
         return;
     }
-    *seen = Some((w.terrain_version, mode.islets));
+    *seen = now;
     let rng = rng.get_or_insert_with(|| Pcg32::seed_from_u64(0x3C6E_F372_FE94_F82B));
     for (e, t, islet, sprite, anchor, tf) in &existing {
         if !t.platform {
@@ -6065,6 +6249,7 @@ fn sync_platforms(
     let fr = &data.cfg.fringe;
     let g = data.grid();
     let mut rest = w.platforms.clone();
+    let seats = fr.seat_frames(&data.map.colours, data.cfg.sim.max_players);
     for s in &w.structures {
         if s.foot_x != 3 || s.foot_y != 3 || !s.cells().all(|c| w.platforms.contains(c)) {
             continue;
@@ -6072,8 +6257,8 @@ fn sync_platforms(
         let frame = if s.stock > 0 || s.kind.eq_ignore_ascii_case("emptygeyser") {
             fr.stalag_frame
         } else {
-            fr.player_frames
-                .get(s.owner as usize % fr.player_frames.len().max(1))
+            seats
+                .get(s.owner as usize)
                 .copied()
                 .unwrap_or(fr.stalag_frame)
         };

@@ -158,7 +158,10 @@ it harvesting the geyser on that cell. `player_production = ["sunarcher"]`
 starts the player's Workshop queue with those types (a mission's `myProd`).
 An opponent may also set `collectors`, `geyser_attachments`,
 `recharge_rate`, `bridge_draw_rate` and `disabled_abilities`, the map form
-of the campaign headers described in `FORT.md`. The layout is placed
+of the campaign headers described in `FORT.md`. `colours = { 1 = "purple" }`
+gives seats their emblem colours by the names in `fringe.colour_frames`,
+and `more_geysers = true` lets geyser islands rise during play as
+`[new_geysers]` in the rules says. The layout is placed
 with costs and Energy switched off, then the reserves are set to
 `start_power` and the rules apply.
 

@@ -121,7 +121,7 @@ enemy High Priests are sacrificed, or yours is, the mission says so and
 offers the next one or another try; a lesson, which has no enemy, is
 finished when you reach its last page. Finished missions are remembered in
 `~/.local/state/islefall/campaign-done.txt`. Starting another mission
-restarts the game on it.
+puts it in place of this one, in the same window.
 
 ## Playing
 

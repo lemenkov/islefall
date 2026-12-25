@@ -208,6 +208,15 @@ impl Structure {
         (0..self.foot_x).contains(&dx) || (0..self.foot_y).contains(&dy)
     }
 
+    /// Whether its gun carries to the ground at `cell`, barriers aside.
+    pub fn reaches(&self, cell: Cell) -> bool {
+        self.weapon.as_ref().is_some_and(|w| {
+            w.ground
+                && self.distance_to(cell) <= w.range
+                && (!w.cardinal_only || self.in_line(cell))
+        })
+    }
+
     /// Chebyshev distance from the footprint to `cell`, 0 when covered.
     pub fn distance_to(&self, cell: Cell) -> i32 {
         let dx = if cell.x > self.cell.x {

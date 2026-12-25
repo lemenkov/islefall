@@ -6,7 +6,7 @@
 //! its Altar. Deterministic: it only looks at the world and its own piece
 //! queue.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::Config;
 use crate::grid::Cell;
@@ -54,6 +54,11 @@ pub struct Ai {
     ticks: u32,
     moves: u32,
     bridge_moves: u32,
+    /// Spots where a shooter found a target, and how often one may still be
+    /// put back there.
+    proven: BTreeMap<Cell, u32>,
+    /// Points round the enemy's island already reached or given up.
+    circled: BTreeSet<Cell>,
     /// Fractions of a Storm Power point banked for the next recharge.
     recharge_units: u64,
 }
@@ -121,6 +126,8 @@ impl Ai {
             ticks: 0,
             moves: 0,
             bridge_moves: 0,
+            proven: BTreeMap::new(),
+            circled: BTreeSet::new(),
             recharge_units: 0,
         }
     }
@@ -147,6 +154,7 @@ impl Ai {
         self.moves += 1;
         // A priest already in hand is worth more than any new work; then a
         // priest who can be picked up is worth more than harvesting.
+        self.remember_successes(world);
         let attaching = self.choose_target(world);
         if self.allows("SACRIFICE_ENEMY_PRIEST") {
             if let Some(m) = self.carry_priest_to_altar(world) {
@@ -159,6 +167,7 @@ impl Ai {
             }
         }
         if self.allows("COLLECT_STORM_POWER") {
+            self.leave_dangerous_geysers(world);
             self.send_idle_transports_harvesting(world);
         }
         self.keep_in_production(world, kit, scripts);
@@ -208,13 +217,8 @@ impl Ai {
     /// Aim for the enemy, or first for that many unconnected geysers. Says
     /// whether the opponent is still attaching.
     fn choose_target(&mut self, world: &World) -> bool {
-        if self.geyser_attachments == 0 {
-            self.target = self.enemy_target;
-            return false;
-        }
-        let attached = self.attached_geysers(world);
-        if attached >= self.geyser_attachments {
-            self.target = self.enemy_target;
+        if self.geyser_attachments == 0 || self.attached_geysers(world) >= self.geyser_attachments {
+            self.target = self.next_round_island(world).unwrap_or(self.enemy_target);
             return false;
         }
         let from = self.home(world).unwrap_or(self.enemy_target);
@@ -238,6 +242,107 @@ impl Ai {
                 false
             }
         }
+    }
+
+    /// The natural island the enemy target stands on.
+    fn enemy_island(&self, world: &World) -> Option<usize> {
+        world.island_at(self.enemy_target)
+    }
+
+    /// Whether one of the opponent's bridges touches that island.
+    fn attached_to(&self, world: &World, island: usize) -> bool {
+        world.bridge_owners.iter().any(|(&c, &o)| {
+            o == self.owner && Self::beside(c).any(|n| world.islands[island].contains(n))
+        })
+    }
+
+    fn beside(c: Cell) -> impl Iterator<Item = Cell> {
+        [(0, -1), (1, 0), (0, 1), (-1, 0)]
+            .into_iter()
+            .map(move |(dx, dy)| c.offset(dx, dy))
+    }
+
+    /// `ENCIRCLE_ENEMY_ISLAND`: once a bridge touches the enemy's island,
+    /// the nearest of the points off its shores and corners still to be
+    /// reached.
+    fn next_round_island(&mut self, world: &World) -> Option<Cell> {
+        if !self.allows("ENCIRCLE_ENEMY_ISLAND") {
+            return None;
+        }
+        let i = self.enemy_island(world)?;
+        if !self.attached_to(world, i) {
+            return None;
+        }
+        let xs = || world.islands[i].cells().map(|c| c.x);
+        let ys = || world.islands[i].cells().map(|c| c.y);
+        let (x0, x1) = (xs().min()?, xs().max()?);
+        let (y0, y1) = (ys().min()?, ys().max()?);
+        let m = world.cfg.ai.encircle_margin.max(1);
+        let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2);
+        let near = |p: Cell| {
+            world
+                .bridge_owners
+                .iter()
+                .filter(|(_, o)| **o == self.owner)
+                .map(|(&c, _)| Self::distance(c, p))
+                .min()
+                .unwrap_or(i32::MAX)
+        };
+        let shores = [
+            Cell::new(cx, y0 - m),
+            Cell::new(x1 + m, y0 - m),
+            Cell::new(x1 + m, cy),
+            Cell::new(x1 + m, y1 + m),
+            Cell::new(cx, y1 + m),
+            Cell::new(x0 - m, y1 + m),
+            Cell::new(x0 - m, cy),
+            Cell::new(x0 - m, y0 - m),
+        ];
+        let away: Vec<(i32, Cell)> = shores
+            .into_iter()
+            .filter(|p| !self.circled.contains(p))
+            .map(|p| (near(p), p))
+            .collect();
+        let next = away.iter().filter(|(d, _)| *d > m).min().map(|(_, p)| *p);
+        self.circled
+            .extend(away.iter().filter(|(d, _)| *d <= m).map(|(_, p)| *p));
+        next
+    }
+
+    /// `REPEAT_SUCCESSFUL_DROPS`: remember where a shooter found a target.
+    fn remember_successes(&mut self, world: &World) {
+        if !self.allows("REPEAT_SUCCESSFUL_DROPS") {
+            return;
+        }
+        for s in &world.structures {
+            if s.owner == self.owner && s.target.is_some() && s.kind == self.shooter {
+                self.proven
+                    .entry(s.cell)
+                    .or_insert(world.cfg.ai.repeat_drops);
+            }
+        }
+    }
+
+    /// Put a shooter back where one did well and has since fallen.
+    fn repeat_a_drop(&mut self, world: &mut World, kit: &AiKit) -> Option<AiMove> {
+        if !self.allows("REPEAT_SUCCESSFUL_DROPS") {
+            return None;
+        }
+        let (kind, rules) = &kit.shooter;
+        for (&at, left) in self.proven.iter_mut().filter(|(_, left)| **left > 0) {
+            if world.structure_at(at).is_none()
+                && world
+                    .drop_structure_for(self.owner, kind, rules, at)
+                    .is_ok()
+            {
+                *left -= 1;
+                return Some(AiMove::Shooter {
+                    kind: kind.clone(),
+                    at,
+                });
+            }
+        }
+        None
     }
 
     /// Where the opponent's side of the map begins: its Altar, else its
@@ -387,6 +492,61 @@ impl Ai {
         }
     }
 
+    /// `STOP_COLLECTING_FROM_DANGEROUS_GEYSERS`: whoever is on the way to a
+    /// geyser under an enemy's guns with empty hands turns back; those who
+    /// carry a crystal bring it home first.
+    fn leave_dangerous_geysers(&self, world: &mut World) {
+        if !self.allows("STOP_COLLECTING_FROM_DANGEROUS_GEYSERS") {
+            return;
+        }
+        for u in 0..world.units.len() {
+            let unit = &world.units[u];
+            let Task::Harvest {
+                geyser,
+                temple,
+                carrying: 0,
+                ..
+            } = unit.task
+            else {
+                continue;
+            };
+            if !unit.alive || unit.owner != self.owner {
+                continue;
+            }
+            let danger = world
+                .structures
+                .get(geyser)
+                .is_some_and(|g| world.under_threat(self.owner, g.centre()));
+            if !danger {
+                continue;
+            }
+            let from = unit.cell();
+            let mut home: Vec<Cell> = world
+                .structures
+                .get(temple)
+                .map(|t| t.adjacent_cells())
+                .unwrap_or_default();
+            home.sort_by_key(|&c| (Self::distance(c, from), c));
+            world.units[u].task = Task::Idle;
+            world.units[u].path.clear();
+            for c in home {
+                if world.order_move(u, c) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Who may be sent harvesting: every Transport, and with none left the
+    /// High Priest himself (`USE_PRIEST_TO_COLLECT`).
+    fn collects(&self, world: &World) -> impl Fn(&crate::unit::Unit) -> bool + use<> {
+        let owner = self.owner;
+        let mine = move |u: &crate::unit::Unit| u.alive && u.owner == owner;
+        let priests = self.allows("USE_PRIEST_TO_COLLECT")
+            && !world.units.iter().any(|u| mine(u) && u.is_transport);
+        move |u| mine(u) && (u.is_transport || priests && u.is_priest && !u.stunned && !u.floating)
+    }
+
     /// Idle Transports of the opponent go and harvest the nearest geyser
     /// with stock, up to the mission's `aiNCollectors`.
     fn send_idle_transports_harvesting(&self, world: &mut World) {
@@ -400,15 +560,11 @@ impl Ai {
         if !has_temple {
             return;
         }
+        let collects = self.collects(world);
         let mut collecting = world
             .units
             .iter()
-            .filter(|u| {
-                u.alive
-                    && u.owner == self.owner
-                    && u.is_transport
-                    && matches!(u.task, Task::Harvest { .. })
-            })
+            .filter(|u| collects(u) && matches!(u.task, Task::Harvest { .. }))
             .count() as u32;
         if self.collectors.is_some_and(|limit| collecting >= limit) {
             return;
@@ -418,23 +574,27 @@ impl Ai {
             .iter()
             .enumerate()
             .filter(|(_, u)| {
-                u.alive
-                    && u.owner == self.owner
-                    && u.is_transport
+                collects(u)
                     && u.carrying.is_none()
+                    && u.carried_by.is_none()
                     && u.task == Task::Idle
                     && !u.is_moving()
             })
             .map(|(i, _)| i)
+            .collect();
+        let wary = self.allows("STOP_COLLECTING_FROM_DANGEROUS_GEYSERS");
+        let safe: Vec<usize> = (0..world.structures.len())
+            .filter(|&i| {
+                let s = &world.structures[i];
+                s.stock > 0 && !(wary && world.under_threat(self.owner, s.centre()))
+            })
             .collect();
         for u in idle {
             if self.collectors.is_some_and(|limit| collecting >= limit) {
                 break;
             }
             let at = world.units[u].cell();
-            let mut geysers: Vec<usize> = (0..world.structures.len())
-                .filter(|&i| world.structures[i].stock > 0)
-                .collect();
+            let mut geysers = safe.clone();
             geysers.sort_by_key(|&i| Self::distance(world.structures[i].cell, at));
             for g in geysers {
                 if world.order_harvest(u, g) {
@@ -481,6 +641,21 @@ impl Ai {
             .map(|&c| Self::distance(c, self.target))
             .min()
             .unwrap_or(i32::MAX);
+        let to_geyser = world
+            .structure_at(self.target)
+            .is_some_and(|s| Self::is_geyser(world, s));
+        // `ATTACH_TO_ENEMY_ISLAND` off: the bridge may come close, not touch.
+        // Nor may one going round it, for an end that touches is a dead end.
+        let circling = !to_geyser && self.target != self.enemy_target;
+        let keep_off = !self.allows("ATTACH_TO_ENEMY_ISLAND") || circling;
+        let touches_enemy = |world: &World, cells: &[Cell]| {
+            cells.iter().flat_map(|&c| Self::beside(c)).any(|n| {
+                world
+                    .island_at(n)
+                    .and_then(|i| world.island_owners.get(i).copied().flatten())
+                    .is_some_and(|o| world.hostile(o, self.owner))
+            })
+        };
         let mut best: Option<(i32, usize, Piece, Cell)> = None;
         for (slot, piece) in self.queue.slots.iter().enumerate() {
             let mut p = piece.clone();
@@ -491,7 +666,9 @@ impl Ai {
                         for &(ox, oy) in &p.cells {
                             let origin = anchor.offset(-ox, -oy);
                             let cells = p.cells_at(origin);
-                            if world.can_place_piece(&cells).is_err() {
+                            if world.can_place_piece(&cells).is_err()
+                                || keep_off && touches_enemy(world, &cells)
+                            {
                                 continue;
                             }
                             let score = cells
@@ -514,6 +691,13 @@ impl Ai {
         if score >= current && current <= 1 {
             return AiMove::Nothing; // already touching the target
         }
+        if score >= current && !to_geyser && self.arrived(world) {
+            // Nothing gets nearer: leave this side of the island be.
+            if circling {
+                self.circled.insert(self.target);
+            }
+            return AiMove::Nothing;
+        }
         let cells = piece.cells_at(origin);
         let harden = world.cfg.ticks(world.cfg.bridges.harden_seconds);
         let fresh =
@@ -528,11 +712,29 @@ impl Ai {
         }
     }
 
-    /// Drop a shooter in the sky next to the open end nearest the target.
+    /// Whether the bridge has got to the enemy's island: touching it, or
+    /// beside it when the mission forbids touching.
+    fn arrived(&self, world: &World) -> bool {
+        let Some(i) = self.enemy_island(world) else {
+            return false;
+        };
+        if self.allows("ATTACH_TO_ENEMY_ISLAND") {
+            return self.attached_to(world, i);
+        }
+        let m = world.cfg.ai.encircle_margin.max(1);
+        world.bridge_owners.iter().any(|(&c, &o)| {
+            o == self.owner
+                && (-m..=m).any(|dy| (-m..=m).any(|dx| world.islands[i].contains(c.offset(dx, dy))))
+        })
+    }
+
     /// Drop the shooter at the open end nearest the target; when every site
     /// lacks Energy, drop the generator at the nearest site that has it,
     /// so the line of batteries follows the bridge.
     fn drop_battle_unit(&mut self, world: &mut World, kit: &AiKit) -> AiMove {
+        if let Some(m) = self.repeat_a_drop(world, kit) {
+            return m;
+        }
         let mut ends: Vec<Cell> = world
             .bridge_owners
             .iter()
@@ -610,7 +812,37 @@ impl Ai {
                 }
             }
         }
-        spots.sort_by_key(|&c| Self::distance(c, self.target));
+        // `CONCENTRATE_FIRE`: rather where it shares a target with a gun
+        // already standing.
+        let engaged: Vec<Cell> = if self.allows("CONCENTRATE_FIRE") && rules.range > 0 {
+            world
+                .structures
+                .iter()
+                .filter(|t| world.hostile(t.owner, self.owner) && t.max_hp > 0)
+                .map(|t| t.centre())
+                .filter(|&c| {
+                    world
+                        .structures
+                        .iter()
+                        .any(|s| s.owner == self.owner && s.reaches(c))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let joins = |at: Cell| {
+            let probe = crate::structure::Structure::new(
+                "",
+                at,
+                rules.foot_x,
+                rules.foot_y,
+                crate::rules::Walk::Free,
+            );
+            engaged.iter().any(|&c| {
+                probe.distance_to(c) <= rules.range && (!rules.cardinal_only || probe.in_line(c))
+            })
+        };
+        spots.sort_by_key(|&c| (!joins(c), Self::distance(c, self.target)));
         let mut first = None;
         for at in spots {
             match world.drop_structure_for(self.owner, kind, rules, at) {
@@ -990,6 +1222,200 @@ mod tests {
         );
     }
 
+    /// An enemy gun at `at`, reaching `range` cells.
+    fn enemy_gun(w: &mut World, at: Cell, range: i32) -> usize {
+        let gun = TypeRules {
+            foot_x: 3,
+            foot_y: 3,
+            range,
+            hp_per_sec: 1,
+            damage_per_shot: 1,
+            max_hit_points: 400,
+            ..TypeRules::plain()
+        };
+        w.energy_enforced = false;
+        w.powers[0] = 10_000;
+        w.drop_structure_for(0, "sunarcher", &gun, at).unwrap()
+    }
+
+    fn harvesters(w: &World) -> usize {
+        w.units
+            .iter()
+            .filter(|u| matches!(u.task, Task::Harvest { .. }))
+            .count()
+    }
+
+    #[test]
+    fn transports_keep_away_from_a_geyser_under_enemy_guns() {
+        let (mut w, mut ai, _, _) = harvesting_world();
+        w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 6), 0);
+        ai.send_idle_transports_harvesting(&mut w);
+        assert_eq!(harvesters(&w), 4, "nothing threatens the geyser yet");
+        enemy_gun(&mut w, Cell::new(23, 4), 12);
+        ai.leave_dangerous_geysers(&mut w);
+        ai.send_idle_transports_harvesting(&mut w);
+        assert_eq!(harvesters(&w), 0, "the gun reaches it: everyone turns back");
+        ai.disabled
+            .insert("STOP_COLLECTING_FROM_DANGEROUS_GEYSERS".into());
+        for u in &mut w.units {
+            u.path.clear();
+        }
+        for _ in 0..200 {
+            w.step(&test_scripts());
+        }
+        ai.send_idle_transports_harvesting(&mut w);
+        ai.leave_dangerous_geysers(&mut w);
+        assert!(harvesters(&w) > 0, "unless the mission makes them careless");
+    }
+
+    #[test]
+    fn the_priest_collects_only_when_no_transport_is_left() {
+        let (mut w, mut ai, _, _) = harvesting_world();
+        let priest = TypeRules {
+            is_unit: true,
+            is_priest: true,
+            max_hit_points: 100,
+            speed: 1.8,
+            ..TypeRules::plain()
+        };
+        let p = w
+            .spawn_unit_for(1, "priest", &priest, Cell::new(6, 3))
+            .unwrap();
+        ai.send_idle_transports_harvesting(&mut w);
+        assert_eq!(w.units[p].task, Task::Idle, "the Transports do the work");
+        for u in w.units.iter_mut().filter(|u| u.is_transport) {
+            u.alive = false;
+        }
+        ai.disabled.insert("USE_PRIEST_TO_COLLECT".into());
+        ai.send_idle_transports_harvesting(&mut w);
+        assert_eq!(w.units[p].task, Task::Idle, "the mission forbids it");
+        ai.disabled.clear();
+        ai.send_idle_transports_harvesting(&mut w);
+        assert!(matches!(w.units[p].task, Task::Harvest { .. }));
+    }
+
+    /// An opponent of a small enemy island, bridging every tick.
+    fn siege(disabled: &[&str]) -> (World, Ai) {
+        let mut cfg = test_config();
+        cfg.ai.move_seconds = 1.0 / cfg.sim.tick_hz as f64;
+        // Bridges here stay as they are laid.
+        cfg.bridges.harden_seconds = 0.0;
+        let mut ai = Ai::new(1, Cell::new(4, 4), &cfg);
+        ai.disabled = disabled.iter().map(|s| s.to_string()).collect();
+        let mut w = World::new(cfg);
+        w.push_island(IslandMap::rect(Cell::new(0, 0), 9, 9), 0);
+        w.push_island(IslandMap::rect(Cell::new(20, 0), 6, 9), 1);
+        let kit = AiKit {
+            shooter: ("sunarcher".into(), TypeRules::plain()),
+            generator: ("sunbattery".into(), TypeRules::plain()),
+        };
+        let scripts = test_scripts();
+        for _ in 0..600 {
+            w.step(&scripts);
+            ai.tick(&mut w, &kit, &scripts);
+        }
+        (w, ai)
+    }
+
+    fn nearest(w: &World, to: Cell) -> i32 {
+        w.bridge_owners
+            .keys()
+            .map(|&c| Ai::distance(c, to))
+            .min()
+            .unwrap_or(i32::MAX)
+    }
+
+    #[test]
+    fn the_opponent_bridges_round_the_enemys_island_unless_told_not_to() {
+        let (w, ai) = siege(&[]);
+        assert!(ai.attached_to(&w, 0));
+        let far_shore = Cell::new(-3, 4);
+        assert!(
+            nearest(&w, far_shore) <= 3,
+            "the bridge came round to the far shore: {}",
+            nearest(&w, far_shore)
+        );
+        let (w, ai) = siege(&["ENCIRCLE_ENEMY_ISLAND"]);
+        assert!(ai.attached_to(&w, 0), "it still attaches");
+        assert!(nearest(&w, far_shore) > 6, "but stays on its own side");
+    }
+
+    #[test]
+    fn a_mission_can_forbid_touching_the_enemys_island() {
+        let (w, ai) = siege(&["ATTACH_TO_ENEMY_ISLAND", "ENCIRCLE_ENEMY_ISLAND"]);
+        assert!(!ai.attached_to(&w, 0));
+        assert!(ai.arrived(&w), "the bridge came up to it all the same");
+    }
+
+    #[test]
+    fn a_shooter_that_did_well_is_put_back_where_it_stood() {
+        let (mut w, mut ai, mut kit, _) = harvesting_world();
+        w.energy_enforced = false;
+        kit.shooter.1 = TypeRules {
+            range: 8,
+            hp_per_sec: 1,
+            damage_per_shot: 1,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
+        let at = Cell::new(6, 2);
+        let i = w
+            .drop_structure_for(1, "sunarcher", &kit.shooter.1, at)
+            .unwrap();
+        ai.remember_successes(&w);
+        assert!(ai.proven.is_empty(), "it has not fired at anything");
+        w.structures[i].target = Some(crate::structure::Aim::Unit(0));
+        ai.remember_successes(&w);
+        assert_eq!(ai.repeat_a_drop(&mut w, &kit), None, "it still stands");
+        w.structures.remove(i);
+        let back = Some(AiMove::Shooter {
+            kind: "sunarcher".into(),
+            at,
+        });
+        for _ in 0..w.cfg.ai.repeat_drops {
+            assert_eq!(ai.repeat_a_drop(&mut w, &kit), back);
+            w.structures.pop();
+        }
+        assert_eq!(ai.repeat_a_drop(&mut w, &kit), None, "enough is enough");
+    }
+
+    #[test]
+    fn a_shooter_goes_where_it_shares_a_target() {
+        let shooter = TypeRules {
+            range: 7,
+            hp_per_sec: 1,
+            damage_per_shot: 1,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
+        let site = |careless: bool| {
+            let cfg = test_config();
+            let mut ai = Ai::new(1, Cell::new(20, 2), &cfg);
+            if careless {
+                ai.disabled.insert("CONCENTRATE_FIRE".into());
+            }
+            let mut w = World::new(cfg);
+            w.push_island(IslandMap::rect(Cell::new(0, 0), 20, 14), 1);
+            w.push_island(IslandMap::rect(Cell::new(0, 16), 8, 6), 0);
+            w.energy_enforced = false;
+            w.powers[1] = 10_000;
+            // The enemy's gun below, under fire from one of ours already.
+            enemy_gun(&mut w, Cell::new(5, 19), 1);
+            w.drop_structure_for(1, "sunarcher", &shooter, Cell::new(4, 12))
+                .unwrap_or_else(|e| panic!("{e}"));
+            ai.drop_near(&mut w, Cell::new(8, 12), "sunarcher", &shooter)
+                .unwrap()
+        };
+        let (close, alone) = (site(false), site(true));
+        let target = Cell::new(4, 18);
+        let away = |c: Cell| (c.x - target.x).abs().max((c.y - target.y).abs());
+        assert!(away(alone) > 7, "nearest its own goal otherwise: {alone:?}");
+        assert!(
+            away(close) <= 7,
+            "it joins the gun already firing: {close:?}"
+        );
+    }
+
     #[test]
     fn a_mission_can_turn_off_bridge_building() {
         let mut cfg = test_config();
@@ -1128,6 +1554,8 @@ mod snapshot_tests {
         let cfg = test_config();
         let mut ai = Ai::new(2, Cell::new(9, 7), &cfg);
         ai.queue.refill(1, 40);
+        ai.proven.insert(Cell::new(3, 4), 2);
+        ai.circled.insert(Cell::new(5, 6));
         let ais = vec![ai, Ai::new(3, Cell::new(1, 1), &cfg)];
         assert_eq!(decode_ais(&encode_ais(&ais)).unwrap(), ais);
         assert_eq!(decode_ais(&encode_ais(&[])).unwrap(), Vec::new());

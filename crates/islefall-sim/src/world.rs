@@ -223,6 +223,8 @@ pub enum EventKind {
     TempleHalf,
     /// A priest's ground fell away and he floats.
     Floating,
+    /// A new geyser island rose during play.
+    GeyserRose,
     /// Storm Power came in for a kill or a salvage: `owner` earned
     /// `amount`, `kind` is what was destroyed or salvaged, `at` where.
     Earned,
@@ -346,6 +348,12 @@ pub struct World {
     /// Owners whose Temple has been seen at half health, so it is said once.
     #[serde(default)]
     pub temple_halved: BTreeSet<u8>,
+    /// Geyser islands go on rising during play, and the ticks since the
+    /// last was due.
+    #[serde(default)]
+    pub more_geysers: bool,
+    #[serde(default)]
+    pub geyser_wait: u32,
 }
 
 fn fresh_dice() -> Pcg32 {
@@ -410,6 +418,8 @@ impl World {
             any_capture: false,
             tech_allowed: BTreeSet::new(),
             temple_halved: BTreeSet::new(),
+            more_geysers: false,
+            geyser_wait: 0,
         }
     }
 
@@ -489,6 +499,7 @@ impl World {
         self.island_owners.push(None);
         self.island_themes.push(Theme::Sun);
         self.island_neutral.push(true);
+        self.terrain_version += 1;
     }
 
     /// Give the last-added island a theme.
@@ -3326,6 +3337,7 @@ impl World {
         self.run_construction();
         self.run_fences();
         self.run_refresh();
+        self.run_new_geysers();
         self.run_air_bases();
         self.run_flyers(scripts);
         self.last_shots.clear();
@@ -3333,6 +3345,88 @@ impl World {
         self.run_combat(scripts);
         self.crumble();
         self.tick += 1;
+    }
+
+    /// Where the map asks for it, a new geyser island rises now and then
+    /// while fewer than the rules' share of geysers hold crystals.
+    fn run_new_geysers(&mut self) {
+        if !self.more_geysers || self.winner.is_some() {
+            return;
+        }
+        self.geyser_wait += 1;
+        if self.geyser_wait < self.cfg.ticks(self.cfg.new_geysers.every_seconds).max(1) {
+            return;
+        }
+        self.geyser_wait = 0;
+        let standing = self.structures.iter().filter(|s| s.stock > 0).count();
+        let playing = self.players.difference(&self.out).count().max(1);
+        if standing < playing * self.cfg.new_geysers.per_player {
+            self.raise_geyser();
+        }
+    }
+
+    /// Put a geyser on an island of its own in clear sky among the others.
+    /// Nothing happens when no clear place turns up.
+    fn raise_geyser(&mut self) {
+        let kind = self.cfg.fort.geyser.clone();
+        let Some(rules) = self.types.get(&kind).cloned() else {
+            return;
+        };
+        let (w, h) = (rules.foot_x.max(3), rules.foot_y.max(3));
+        let clear = self.cfg.new_geysers.spacing.max(1);
+        let corners = |c: Cell| ((c.x, c.y), (c.x, c.y));
+        let Some(((x0, y0), (x1, y1))) = self
+            .islands
+            .iter()
+            .flat_map(|i| i.cells())
+            .map(corners)
+            .reduce(|(a, b), (c, d)| ((a.0.min(c.0), a.1.min(c.1)), (b.0.max(d.0), b.1.max(d.1))))
+        else {
+            return;
+        };
+        if x1 - x0 < w || y1 - y0 < h {
+            return;
+        }
+        for _ in 0..60 {
+            let at = Cell::new(
+                self.dice.random_range(x0..=x1 - w + 1),
+                self.dice.random_range(y0..=y1 - h + 1),
+            );
+            let mut round = (-clear..h + clear)
+                .flat_map(|dy| (-clear..w + clear).map(move |dx| at.offset(dx, dy)));
+            let near = |c: Cell| {
+                (at.x - clear..at.x + w + clear).contains(&c.x)
+                    && (at.y - clear..at.y + h + clear).contains(&c.y)
+            };
+            if self.units.iter().any(|u| u.alive && near(u.cell()))
+                || round.any(|c| self.is_ground(c))
+            {
+                continue;
+            }
+            self.push_neutral_island(IslandMap::rect(at, w, h));
+            let theme = Theme::parse(&self.cfg.new_geysers.theme).unwrap_or(Theme::Sun);
+            self.set_island_theme(self.islands.len() - 1, theme);
+            // Placed as the map's own geysers are: its rocks stand on the rim.
+            let rims = std::mem::replace(&mut self.rims_enforced, false);
+            let enforced = std::mem::replace(&mut self.energy_enforced, false);
+            let events = self.events.len();
+            let placed = self.drop_structure_for(0, &kind, &rules, at.offset(w - 1, h - 1));
+            self.rims_enforced = rims;
+            self.energy_enforced = enforced;
+            // It rose; nobody built it.
+            self.events.truncate(events);
+            if placed.is_ok() {
+                self.emit(EventKind::GeyserRose, &kind, at.offset(w / 2, h / 2), 0);
+            }
+            return;
+        }
+    }
+
+    /// Whether a finished enemy weapon could hit something standing at `cell`.
+    pub fn under_threat(&self, owner: u8, cell: Cell) -> bool {
+        self.structures
+            .iter()
+            .any(|s| self.hostile(s.owner, owner) && s.complete() && s.reaches(cell))
     }
 
     /// Bases launch an aerial attacker when theirs is gone and the respawn
@@ -3891,6 +3985,68 @@ mod tests {
         }
         w.queue.refill(0, 0);
         assert_eq!(w.queue.slots.len(), PIECE_SLOTS);
+    }
+
+    fn battlefield(more: bool) -> World {
+        let mut w = World::new(test_config());
+        w.push_island(IslandMap::rect(Cell::new(0, 0), 9, 9), 0);
+        w.push_island(IslandMap::rect(Cell::new(60, 60), 9, 9), 1);
+        w.players.extend([0, 1]);
+        w.register_type(
+            "geyser",
+            TypeRules {
+                foot_x: 3,
+                foot_y: 3,
+                cost: 2000,
+                is_geyser: true,
+                ..TypeRules::plain()
+            },
+        );
+        w.cfg.new_geysers.every_seconds = 1.0;
+        w.cfg.new_geysers.per_player = 2;
+        w.more_geysers = more;
+        w
+    }
+
+    #[test]
+    fn geyser_islands_rise_during_play_only_where_the_map_asks() {
+        let scripts = test_scripts();
+        let mut still = battlefield(false);
+        let mut w = battlefield(true);
+        let mut twin = battlefield(true);
+        for tick in 0..600 {
+            still.step(&scripts);
+            w.step(&scripts);
+            twin.step(&scripts);
+            if tick == 70 {
+                // A snapshot taken between two risings carries on the same.
+                twin = World::restore(&twin.snapshot()).unwrap();
+            }
+        }
+        assert_eq!(still.islands.len(), 2);
+        assert_eq!(w.structures.len(), 4, "two for each player, then no more");
+        assert_eq!(w.islands.len(), 6);
+        assert!(w.structures.iter().all(|s| s.stock == 2000));
+        assert!(w.island_neutral[2..].iter().all(|n| *n));
+        let spacing = w.cfg.new_geysers.spacing;
+        for (i, a) in w.islands.iter().enumerate() {
+            for b in &w.islands[i + 1..] {
+                let near = a.cells().any(|c| {
+                    b.cells()
+                        .any(|d| (c.x - d.x).abs().max((c.y - d.y).abs()) <= spacing)
+                });
+                assert!(!near, "every island keeps clear of the others");
+            }
+        }
+        assert_eq!(
+            w.take_events()
+                .iter()
+                .map(|e| e.what)
+                .collect::<Vec<EventKind>>(),
+            vec![EventKind::GeyserRose; 4]
+        );
+        twin.take_events();
+        assert_eq!(w, twin, "the same battle raises the same islands");
     }
 
     #[test]

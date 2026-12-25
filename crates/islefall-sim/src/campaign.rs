@@ -336,6 +336,12 @@ pub fn fort_to_map(
         }) {
             map.names.insert(our as u8, name.to_string());
         }
+        if let Some(colour) = mission.and_then(|m| {
+            m.get(&format!("ai{number}color"))
+                .or_else(|| if our > 0 { m.get("aicolor") } else { None })
+        }) {
+            map.colours.insert(our as u8, colour.to_ascii_lowercase());
+        }
     }
     // Alliances: `aiNAllyList` names the numbers N is allied with, and
     // `aiAllyList` those every opponent is.
@@ -361,6 +367,7 @@ pub fn fort_to_map(
         map.deny_salvage = m.int("denysalvage") == Some(1) && !m.asks_to_salvage();
         map.deny_ascend = m.int("denyascend") == Some(1);
         map.any_capture = m.int("allowanycapture") == Some(1);
+        map.more_geysers = m.int("moregeysers") == Some(1);
         map.tech_allowed = m.tech_allowed();
         if let Some((x, y)) = m.view_spot() {
             map.camera = [x, y];
@@ -463,7 +470,7 @@ mod tests {
         ];
         let f = Fort::parse(&encode(14, "Player", &table, &[theirs, mine])).unwrap();
         let mission = Mission::parse(
-            "[Header]\nmyStartMoney = 2000\nmyTech = \"sunArcher\"\nai1Tech = \"rainCannon;rainBattery\"\nai1StartMoney = 500\ntitle = \"Test\"\n",
+            "[Header]\nmyStartMoney = 2000\nmyTech = \"sunArcher\"\nai1Tech = \"rainCannon;rainBattery\"\nai1StartMoney = 500\nai1color=LightBlue\nmoreGeysers = 1\ntitle = \"Test\"\n",
         );
         let foot = |k: &str| {
             if k == "dais" {
@@ -478,6 +485,12 @@ mod tests {
         assert_eq!(m.name, "Test");
         assert_eq!(m.start_power, 2000);
         assert_eq!(m.islands.len(), 3, "a geyser island and two fortresses");
+        assert!(m.more_geysers);
+        assert_eq!(
+            m.colours,
+            BTreeMap::from([(1, "lightblue".to_string())]),
+            "the opponent's seat has its colour"
+        );
         assert_eq!(m.islands[0].cells.len(), 9);
         assert!(
             m.structures

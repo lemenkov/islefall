@@ -22,8 +22,10 @@ use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
 pub use islefall_sim::Command;
 
 /// Bumped whenever a message changes shape or a snapshot payload changes
-/// meaning. Version 3 carries the mission's AI habits in the opponent state.
-pub const PROTOCOL: u32 = 3;
+/// meaning. Version 3 carries the mission's AI habits in the opponent state,
+/// version 4 the opponents' memory of drops and islands circled, and geysers
+/// still to rise.
+pub const PROTOCOL: u32 = 4;
 /// No frame may be longer than this; a snapshot of a large world is far under it.
 pub const MAX_FRAME: usize = 16 << 20;
 

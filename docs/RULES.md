@@ -291,6 +291,12 @@ Storm Power is the currency (the manual). Islefall models:
 
 - A Storm Geyser (`geyser`, flag `geyser`) holds its `cost`, 2000, in
   crystals. Geysers are placed by the map and cost nothing.
+- The manual: geyser islands appear at the opening of each battle and
+  "more will be generated throughout". On a map with `more_geysers` (every
+  made-up one, and missions that say `moreGeysers = 1`) an island with a
+  geyser rises in clear sky every `new_geysers.every_seconds` while fewer
+  than `per_player` for each player still in hold crystals. Both figures
+  are guesses.
 - A Storm Crystal (`nugget`) is worth its `cost`, 200, so a Transport carries
   200 per trip. Harvesting takes one second next to the geyser, delivering
   one second next to the Temple; the unit repeats until the geyser is empty,
@@ -536,9 +542,23 @@ opponent bridging to that many geysers before it heads for the enemy;
 fast, 8 slow). `aiNMoneyRechargeRate` grants Storm Power without harvesting:
 each point gives `[ai].recharge_power_per_rate_per_minute` (50) a minute, so
 the archive's "8, one sun cannon per minute" comes to 400. `aiNAbility` turns a
-habit off with `!`; Islefall honours `BUILD_BRIDGES`,
-`COLLECT_STORM_POWER`, `CAPTURE_ENEMY_PRIEST` and
-`SACRIFICE_ENEMY_PRIEST`, and keeps the other names for later. A mission may
+habit off with `!`; every habit is on otherwise. The archive only names
+them, so what each does here is read out of its name:
+
+| Ability | What the opponent does |
+|---------|------------------------|
+| `BUILD_BRIDGES` | Lays bridge pieces at all. |
+| `COLLECT_STORM_POWER` | Sends idle Transports harvesting. |
+| `USE_PRIEST_TO_COLLECT` | Sends its High Priest once it has no Transport left. |
+| `STOP_COLLECTING_FROM_DANGEROUS_GEYSERS` | Passes over geysers an enemy gun reaches, and calls back whoever is on the way there with empty hands. |
+| `CAPTURE_ENEMY_PRIEST`, `SACRIFICE_ENEMY_PRIEST` | Fetches a stunned priest; takes him to its Altar. |
+| `ATTACH_TO_ENEMY_ISLAND` | Lets its bridge touch an enemy's island; without it the bridge only comes close. |
+| `ENCIRCLE_ENEMY_ISLAND` | Once attached, bridges on round the island, `ai.encircle_margin` cells off its shore. |
+| `CONCENTRATE_FIRE` | Prefers a site from which a shooter shares a target with a gun already standing. |
+| `REPEAT_SUCCESSFUL_DROPS` | Puts a shooter that found a target and fell back on the same spot, up to `ai.repeat_drops` times. |
+
+Once its bridge has reached the enemy's island and no piece gets it any
+nearer, the opponent stops laying them. A mission may
 also switch the computer player off (`aiOff`) or take its Temple away
 (`aiNoTemple`) while its buildings still stand.
 

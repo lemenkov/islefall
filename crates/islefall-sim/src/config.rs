@@ -36,6 +36,9 @@ pub struct Config {
     #[serde(default)]
     pub fences: Fences,
     pub construction: Construction,
+    /// Geysers that rise while the battle goes on.
+    #[serde(default)]
+    pub new_geysers: NewGeysers,
     pub spells: Spells,
     pub ai: AiConfig,
     pub controls: Controls,
@@ -151,6 +154,10 @@ pub struct FringeRules {
     pub platform: String,
     #[serde(default = "default_player_frames")]
     pub player_frames: Vec<usize>,
+    /// The frames by colour name, for a mission that gives a seat its
+    /// colour (`aiNColor`).
+    #[serde(default)]
+    pub colour_frames: BTreeMap<String, usize>,
     /// Cliff dwellings: this share of an island's wall pieces are the
     /// fringe frames with windows, grilles and doors, the `lit_flag` ones
     /// on an island somebody owns and the `unlit_flag` ones on a neutral one.
@@ -165,6 +172,34 @@ pub struct FringeRules {
 fn default_platform_kind() -> String {
     "island".into()
 }
+impl FringeRules {
+    /// The emblem frame of each owner: the colour the mission names for
+    /// the seat, else the owner's own frame, or the first free one when a
+    /// named seat has taken that.
+    pub fn seat_frames(&self, colours: &BTreeMap<u8, String>, players: usize) -> Vec<usize> {
+        let mut out: Vec<Option<usize>> = (0..players)
+            .map(|o| {
+                let name = colours.get(&(o as u8))?.to_ascii_lowercase();
+                self.colour_frames.get(&name).copied()
+            })
+            .collect();
+        for o in 0..players {
+            if out[o].is_some() || self.player_frames.is_empty() {
+                continue;
+            }
+            let own = self.player_frames[o % self.player_frames.len()];
+            let free = |f: &usize| !out.contains(&Some(*f));
+            out[o] = Some(own)
+                .filter(free)
+                .or_else(|| self.player_frames.iter().copied().find(free))
+                .or(Some(own));
+        }
+        out.into_iter()
+            .map(|f| f.unwrap_or(self.stalag_frame))
+            .collect()
+    }
+}
+
 fn default_player_frames() -> Vec<usize> {
     (0..8).collect()
 }
@@ -1064,6 +1099,8 @@ pub struct SoundEvents {
     pub priest_saved: SoundCue,
     #[serde(default)]
     pub temple_half: SoundCue,
+    #[serde(default)]
+    pub geyser_rose: SoundCue,
 }
 
 impl SoundEvents {
@@ -1095,6 +1132,7 @@ impl SoundEvents {
             EventKind::PriestCaptured => &self.priest_captured,
             EventKind::PriestSaved => &self.priest_saved,
             EventKind::TempleHalf => &self.temple_half,
+            EventKind::GeyserRose => &self.geyser_rose,
             EventKind::Earned => &self.earned,
         }
     }
@@ -1524,10 +1562,47 @@ pub struct AiConfig {
     /// per minute", and a Sun Cannon costs 400.
     #[serde(default = "default_recharge_per_rate")]
     pub recharge_power_per_rate_per_minute: u32,
+    /// How often a shooter is put back where one has fired and fallen.
+    #[serde(default = "default_repeat_drops")]
+    pub repeat_drops: u32,
+    /// How far off an enemy's island a bridge round it keeps, in cells.
+    #[serde(default = "default_encircle_margin")]
+    pub encircle_margin: i32,
 }
 
 fn default_recharge_per_rate() -> u32 {
     50
+}
+
+fn default_repeat_drops() -> u32 {
+    3
+}
+
+fn default_encircle_margin() -> i32 {
+    3
+}
+
+/// Geyser islands that rise during play, where the map or mission asks.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NewGeysers {
+    pub every_seconds: f64,
+    /// None rises while this many per player still hold crystals.
+    pub per_player: usize,
+    /// Clear sky kept round a new island, in cells.
+    pub spacing: i32,
+    pub theme: String,
+}
+
+impl Default for NewGeysers {
+    fn default() -> Self {
+        NewGeysers {
+            every_seconds: 120.0,
+            per_player: 4,
+            spacing: 6,
+            theme: "sun".into(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -1697,6 +1772,25 @@ pub fn test_config() -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seat_takes_the_missions_colour_and_the_rest_keep_apart_from_it() {
+        let f = test_config().fringe;
+        let none = BTreeMap::new();
+        assert_eq!(f.seat_frames(&none, 4), vec![0, 1, 2, 3]);
+        let named = BTreeMap::from([(1, "Purple".to_string()), (2, "red".to_string())]);
+        assert_eq!(
+            f.seat_frames(&named, 5),
+            vec![0, 4, 1, 3, 2],
+            "seat 4's own purple is taken, so it gets the first colour left"
+        );
+        let odd = BTreeMap::from([(1, "mauve".to_string())]);
+        assert_eq!(
+            f.seat_frames(&odd, 2),
+            vec![0, 1],
+            "an unknown name is ignored"
+        );
+    }
 
     #[test]
     fn repository_rules_parse_and_validate() {

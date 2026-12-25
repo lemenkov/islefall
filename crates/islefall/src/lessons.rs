@@ -59,6 +59,17 @@ pub(crate) struct LessonWatch {
     /// The tick a click condition was first met, for "a few seconds later".
     met_at: Option<u64>,
     fired: bool,
+    /// The player went home (`F4`) while the page asked for it.
+    home: bool,
+    /// The last click judged for a correction.
+    judged_click: Option<StructureSeen>,
+}
+
+/// Whether a section is one of the lesson's own pages (`c1.`), not a
+/// correction or a trigger's.
+pub(crate) fn is_lettered(page: &str) -> bool {
+    let page = page.trim();
+    page.ends_with('.') && page.starts_with(|c: char| c.is_ascii_alphabetic())
 }
 
 impl LessonWatch {
@@ -70,6 +81,8 @@ impl LessonWatch {
             shown_at: None,
             met_at: None,
             fired: false,
+            home: false,
+            judged_click: None,
         }
     }
 
@@ -77,12 +90,49 @@ impl LessonWatch {
     /// another starts the next step from nothing.
     pub(crate) fn show(&mut self, page: &str) {
         let page = page.trim().to_ascii_lowercase();
+        if !is_lettered(&page) {
+            return;
+        }
         if self.page.as_deref() != Some(page.as_str()) {
             self.page = Some(page);
             self.counts = Counts::default();
             self.shown_at = None;
             self.met_at = None;
             self.fired = false;
+        }
+    }
+
+    /// Whether the page asks for `F4`, the original's key to go home.
+    pub(crate) fn wants_home(&self) -> bool {
+        (self.tutorial, self.page()) == (1, Some("a1."))
+    }
+
+    pub(crate) fn went_home(&mut self) {
+        self.home = true;
+    }
+
+    /// The correction page for something done too early or to the wrong
+    /// building: bridges while the first lesson is about scrolling, and the
+    /// Temple clicked where the second asks for the Workshop. `NotVortex`
+    /// says word for word what `NotFactory` does, so one of them serves.
+    pub(crate) fn correction(
+        &mut self,
+        player: u8,
+        seen: Option<StructureSeen>,
+        holding_bridge: bool,
+    ) -> Option<&'static str> {
+        let click = seen.filter(|_| self.judged_click != seen);
+        self.judged_click = seen;
+        match (self.tutorial, self.page()?) {
+            (1, "a." | "a1.") if holding_bridge => Some("[nobridgeyet]"),
+            (2, "c.") => click
+                .filter(|s| {
+                    s.owner == player
+                        && s.produces_energy
+                        && s.tick >= self.shown_at.unwrap_or(u64::MAX)
+                })
+                .map(|_| "[notfactory]"),
+            _ => None,
         }
     }
 
@@ -191,6 +241,7 @@ impl LessonWatch {
         };
         match (self.tutorial, page) {
             // Bridge the Gap!
+            (1, "a1.") => self.home,
             (1, "b.") | (1, "c1.") => self.counts.bridge_pieces >= 3,
             (1, "d1.") => bridge_to_geyser(world, player),
             (1, "e.") => !self.counts.delivered.is_empty(),
@@ -595,6 +646,80 @@ mod tests {
             watch.update(&w, 0, &events, None),
             "a newly built Temple turns the page"
         );
+    }
+
+    #[test]
+    fn clicking_the_temple_where_the_workshop_is_wanted_is_corrected_once() {
+        let w = world();
+        let mut watch = LessonWatch::new(2);
+        watch.show("C.");
+        watch.update(&w, 0, &[], None);
+        let temple = StructureSeen {
+            owner: 0,
+            produces_energy: true,
+            launches: false,
+            tick: 0,
+        };
+        assert_eq!(
+            watch.correction(0, Some(temple), false),
+            Some("[notfactory]")
+        );
+        assert_eq!(
+            watch.correction(0, Some(temple), false),
+            None,
+            "once a click"
+        );
+        let workshop = StructureSeen {
+            produces_energy: false,
+            ..temple
+        };
+        assert_eq!(watch.correction(0, Some(workshop), false), None);
+        watch.show("[notfactory]");
+        assert_eq!(watch.page(), Some("c."), "the lesson waits where it was");
+        watch.show("F1.");
+        watch.update(&w, 0, &[], None);
+        assert_eq!(
+            watch.correction(0, Some(temple), false),
+            None,
+            "asked for here"
+        );
+    }
+
+    #[test]
+    fn the_scrolling_lesson_waits_for_the_way_home_and_not_for_bridges() {
+        let w = world();
+        let mut watch = LessonWatch::new(1);
+        watch.show("A1.");
+        assert!(watch.wants_home());
+        assert_eq!(watch.correction(0, None, true), Some("[nobridgeyet]"));
+        assert!(!watch.update(&w, 0, &[], None));
+        watch.went_home();
+        assert!(watch.update(&w, 0, &[], None));
+        watch.show("B.");
+        assert!(!watch.wants_home());
+        assert_eq!(
+            watch.correction(0, None, true),
+            None,
+            "bridges are the lesson"
+        );
+    }
+
+    #[test]
+    fn the_real_tutorials_carry_the_correction_pages() {
+        let Ok(dir) = std::env::var("NETSTORM_DIR") else {
+            eprintln!("NETSTORM_DIR not set; skipping correction-page test");
+            return;
+        };
+        let inst = islefall_data::install::Installation::load(dir).expect("load the installation");
+        for (stem, page) in [
+            ("tutorial1", "[nobridgeyet]"),
+            ("tutorial2", "[notfactory]"),
+            ("tutorial5", "[vortexdestroyed]"),
+            ("tutorial5", "[factorydestroyed]"),
+        ] {
+            let m = islefall_data::mission::Mission::load(&inst.archive, stem).unwrap();
+            assert!(m.page(page).is_some(), "{stem} has {page}");
+        }
     }
 
     #[test]

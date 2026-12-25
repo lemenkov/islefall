@@ -40,6 +40,13 @@ pub struct MapDef {
     /// A name for an owner's island label (a mission's `aiNName`).
     #[serde(default)]
     pub names: BTreeMap<u8, String>,
+    /// The colour a mission gives an owner's emblem (`aiNColor`), by the
+    /// names in `fringe.colour_frames`.
+    #[serde(default)]
+    pub colours: BTreeMap<u8, String>,
+    /// Geysers go on rising during play (`moreGeysers`).
+    #[serde(default)]
+    pub more_geysers: bool,
     /// A mission's player numbers (`ai2` is 2) by owner, for its triggers.
     #[serde(default)]
     pub numbers: BTreeMap<u8, u8>,

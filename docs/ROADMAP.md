@@ -62,11 +62,11 @@ In the order that changes the game most.
    targets, their collectors, geyser attachments, Storm Power recharge,
    bridge pace and ability switches, `aiOff`, `aiNoTemple`, `myProd`,
    `techAllowed`, `denySalvage` and `denyAscend` are in (see
-   `FORT.md`). The tutorials' pages now turn when their step is done;
-   still to do are the lessons' correction pages, the remaining
-   `aiAbility` names, `moreGeysers` and the seats' colours. A mission
-   also restarts the game; loading one in place needs the world torn
-   down and built again.
+   `FORT.md`). So are the tutorials' step triggers and correction pages, all the
+   `aiAbility` names, `moreGeysers` and the seats' colours, and a new
+   mission is loaded in place. What is left is `aiSalvageChance` and
+   `stuffRefreshRate`, whose meaning no text explains, and a play-test:
+   what the abilities do is read out of their names alone.
 3. **Late joining.** A player may only come back under a name that
    left. Joining a running game as a new player needs a free slot, a
    home island and Storm Power for them.
@@ -95,6 +95,9 @@ a reader who remembers the game can answer them.
 - Explosion radius and damage; `damageEffect` is always 1 in the data
   and may select a visual effect rather than a damage class.
 - What each sacrifice taught in the campaign, mission by mission.
+- Whether geysers rose in a campaign mission that says nothing of
+  `moreGeysers`, and how often they rose anywhere.
+- What `aiSalvageChance` (1 or 100) and `stuffRefreshRate` (1 to 6) did.
 - Which creature each Summons conjured, and the damage of Bombardment,
   Thunder Strike and Thunderstorm.
 - Whether the Sun Barricade's shield stops shots outright or absorbs

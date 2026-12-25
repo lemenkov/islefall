@@ -229,6 +229,17 @@ kill_reward_percent = 25
 # Type whose `cost` is a geyser's crystal stock; geysers themselves are free.
 geyser_stock_from_cost = true
 
+# Geyser islands that rise during a battle, on maps with `more_geysers` (a
+# mission's `moreGeysers`, and every made-up map). The manual says only that
+# "more will be generated throughout"; the figures are guesses. One rises
+# every so many seconds while fewer than `per_player` geysers for each
+# player still in hold crystals, `spacing` cells clear of everything.
+[new_geysers]
+every_seconds = 120.0
+per_player = 4
+spacing = 6
+theme = "sun"
+
 # Once placed in play, a structure is built by a stream of Storm Power from
 # an own Temple, Workshop or Outpost reached over connected ground; until
 # the stream arrives it stands as a shell and does nothing. Build time is
@@ -326,6 +337,12 @@ queue_seed = 161
 # minute. The archive itself notes that 8 is "one sun cannon per minute";
 # a Sun Cannon costs 400, so one point is 50.
 recharge_power_per_rate_per_minute = 50
+# A shooter that found a target and was destroyed is put back on the same
+# spot at most this many times (guess).
+repeat_drops = 3
+# Once its bridge touches the enemy's island the opponent bridges round it,
+# this many cells off its shore (guess).
+encircle_margin = 3
 
 # The sky is generated, not drawn: `background` is the colour behind
 # everything, and each layer is a tile of fractal noise sampled on a torus
@@ -420,6 +437,8 @@ stalag_frame = 8
 # yellow, teal, orange); `stalag_frame` is the plain one, for nobody's.
 platform = "island"
 player_frames = [0, 1, 2, 3, 4, 5, 6, 7]
+# The same frames by name, for the missions that colour their seats.
+colour_frames = { blue = 0, red = 1, white = 2, green = 3, purple = 4, yellow = 5, teal = 6, lightblue = 6, orange = 7 }
 # Cliff dwellings: this share of an island's wall pieces are the fringe
 # frames with windows, grilles and red doors, lit on an island somebody
 # owns and dark on a neutral one.
@@ -799,6 +818,7 @@ piece_placed = { file = "dropPiece-500.wav" }
 bridge_cracked = { file = "bridgecrack.wav" }
 bridge_fell = { file = "bridgeFall.WAV" }
 island_fell = { file = "islandFall.wav" }
+geyser_rose = { file = "islandRise.wav" }
 unit_lost = { file = "unitLost.wav" }
 launched = { property = "activeSound" }
 floating = { file = "priestFall.wav" }
