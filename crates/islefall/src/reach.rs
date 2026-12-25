@@ -152,14 +152,40 @@ fn corners(
         .collect()
 }
 
+/// The cells round a unit that the Spell it carries would touch.
+fn spell_reach(world: &World, unit: usize) -> Option<Reach> {
+    let u = world.units.get(unit)?;
+    if !u.alive || u.carried_by.is_some() {
+        return None;
+    }
+    let rules = world.types.get(&u.spell.as_ref()?.to_ascii_lowercase())?;
+    let g = &world.cfg.grid;
+    let (x, y) = u.cell().centre_px(g);
+    let centre = Vec2::new(x as f32, -(y as f32));
+    (rules.spell_range > 0).then(|| Reach {
+        centre,
+        outline: Outline::Path(corners(
+            g,
+            u.cell(),
+            (1, 1),
+            rules.spell_range,
+            false,
+            centre,
+        )),
+        theme: rules.theme,
+    })
+}
+
 /// What should be ringed now: with something in hand, its reach at the
 /// cursor and the player's Energy sources if it needs Energy; with nothing
-/// in hand, the structure last clicked.
+/// in hand, the structure last clicked, or else the Spell of the unit that is
+/// selected.
 pub(crate) fn shown(
     world: &World,
     me: u8,
     held: Option<(&TypeRules, Option<Cell>)>,
     inspected: Option<u32>,
+    selected: Option<usize>,
 ) -> Vec<Reach> {
     let standing = |s: &islefall_sim::Structure| {
         let rules = world.types.get(&s.kind.to_ascii_lowercase())?;
@@ -183,6 +209,7 @@ pub(crate) fn shown(
         None => inspected
             .and_then(|id| world.structures.iter().find(|s| s.id == id))
             .and_then(standing)
+            .or_else(|| selected.and_then(|i| spell_reach(world, i)))
             .into_iter()
             .collect(),
     }
@@ -231,6 +258,7 @@ pub(crate) fn sync_reach(
         player.id,
         held.as_ref().map(|r| (r, cursor)),
         player.inspected,
+        Some(player.selected).filter(|&i| w.units.get(i).is_some_and(|u| u.owner == player.id)),
     );
     let circumference = TAU * energy.range_px as f32;
     let spacing = (circumference / energy.stars.max(1) as f32).max(1.0);
@@ -367,12 +395,12 @@ mod tests {
     fn a_standing_source_shows_no_reach_until_it_is_clicked() {
         let mut w = world();
         let id = put(&mut w, "temple", Cell::new(10, 10));
-        assert!(shown(&w, 0, None, None).is_empty());
-        let clicked = shown(&w, 0, None, Some(id));
+        assert!(shown(&w, 0, None, None, None).is_empty());
+        let clicked = shown(&w, 0, None, Some(id), None);
         assert_eq!(clicked.len(), 1);
         assert_eq!(clicked[0].outline, Outline::Circle(128.0));
         w.structures.clear();
-        assert!(shown(&w, 0, None, Some(id)).is_empty(), "it is gone");
+        assert!(shown(&w, 0, None, Some(id), None).is_empty(), "it is gone");
     }
 
     #[test]
@@ -380,13 +408,13 @@ mod tests {
         let mut w = world();
         put(&mut w, "temple", Cell::new(10, 10));
         let rules = archer();
-        let there = shown(&w, 0, Some((&rules, Some(Cell::new(20, 20)))), None);
+        let there = shown(&w, 0, Some((&rules, Some(Cell::new(20, 20)))), None, None);
         assert_eq!(there.len(), 2, "the Temple's Energy and the weapon's range");
-        let away = shown(&w, 0, Some((&rules, None)), None);
+        let away = shown(&w, 0, Some((&rules, None)), None, None);
         assert_eq!(away.len(), 1, "the cursor is off the map");
         let free = TypeRules::plain();
         assert!(
-            shown(&w, 0, Some((&free, Some(Cell::new(20, 20)))), None).is_empty(),
+            shown(&w, 0, Some((&free, Some(Cell::new(20, 20)))), None, None).is_empty(),
             "what needs no Energy and does not shoot shows nothing"
         );
     }
@@ -415,6 +443,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_selected_bearer_shows_its_spells_reach_and_only_then() {
+        let mut w = world();
+        let golem = TypeRules {
+            is_unit: true,
+            max_hit_points: 100,
+            ..TypeRules::plain()
+        };
+        w.register_type(
+            "bombheal",
+            TypeRules {
+                spell_range: 9,
+                ..TypeRules::plain()
+            },
+        );
+        let i = w
+            .spawn_unit_for(0, "golem", &golem, Cell::new(15, 15))
+            .unwrap();
+        assert!(shown(&w, 0, None, None, Some(i)).is_empty(), "no Spell yet");
+        w.units[i].spell = Some("bombheal".into());
+        assert!(shown(&w, 0, None, None, None).is_empty(), "not selected");
+        let r = shown(&w, 0, None, None, Some(i));
+        let Outline::Path(p) = &r[0].outline else {
+            panic!("a Spell reaches a square of cells");
+        };
+        let g = &w.cfg.grid;
+        assert_eq!(p[1].x - p[0].x, (19 * g.cell_w) as f32);
+        assert_eq!(p[0].y - p[2].y, (19 * g.cell_h) as f32);
     }
 
     fn inside(p: &[Vec2], q: Vec2) -> bool {

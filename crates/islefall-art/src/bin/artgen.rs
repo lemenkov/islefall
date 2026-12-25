@@ -8,9 +8,11 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use islefall_art::Picture;
+use islefall_art::bridge::Deck;
 use islefall_art::fire::{Blast, Flame, Smoke, strip};
 use islefall_art::ground::Ground;
 use islefall_art::islet::Islet;
+use islefall_art::rim::Rim;
 use islefall_art::rock::Rock;
 
 /// Make Islefall's generated art and write it as PNG
@@ -37,6 +39,22 @@ enum Command {
     },
     /// A rectangle of island surface.
     Ground {
+        #[arg(long, default_value_t = 384)]
+        width: u32,
+        #[arg(long, default_value_t = 132)]
+        height: u32,
+        #[arg(long, default_value_t = 7)]
+        seed: u32,
+        out: PathBuf,
+    },
+    /// The fifteen shapes of a bridge cell, whole and cracked.
+    Bridge {
+        #[arg(long, default_value_t = 7)]
+        seed: u32,
+        out: PathBuf,
+    },
+    /// A rectangle of island surface with its rim.
+    Rim {
         #[arg(long, default_value_t = 384)]
         width: u32,
         #[arg(long, default_value_t = 132)]
@@ -105,6 +123,34 @@ fn main() -> ExitCode {
                 ..Rock::default()
             };
             write_png(&rock.underside(width.max(1), seed), &out)
+        }
+        Command::Bridge { seed, out } => {
+            let deck = Deck::default();
+            let (w, h) = (deck.width + 2, deck.height + deck.skirt + 2);
+            let mut sheet = Picture::new(w * 15, h * 2);
+            for mask in 1..16u8 {
+                for cracked in [false, true] {
+                    let tile = deck.tile(mask, cracked, seed + mask as u32);
+                    let (left, top) = (w * (mask as u32 - 1), h * u32::from(cracked));
+                    for y in 0..tile.height {
+                        for x in (0..tile.width).filter(|&x| tile.alpha(x, y) > 0) {
+                            let i = ((y * tile.width + x) * 4) as usize;
+                            let p = &tile.rgba[i..i + 3];
+                            sheet.put(left + x, top + y, [p[0], p[1], p[2]]);
+                        }
+                    }
+                }
+            }
+            write_png(&sheet, &out)
+        }
+        Command::Rim {
+            width,
+            height,
+            seed,
+            out,
+        } => {
+            let ground = Ground::default().surface(width.max(1), height.max(1), seed, |_, _| true);
+            write_png(&Rim::default().trim(&ground, seed), &out)
         }
         Command::Islet {
             width,

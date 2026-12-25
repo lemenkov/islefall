@@ -1391,6 +1391,10 @@ struct ArtMode {
     blast: bool,
     /// Generated islets in place of the original's emblem and stalag; `F7`.
     islets: bool,
+    /// Generated rims and bridges in place of the original's; `F8` switches
+    /// both.
+    rims: bool,
+    bridges: bool,
 }
 
 fn art_toggle(
@@ -1422,6 +1426,14 @@ fn art_toggle(
             }
         ));
     }
+    if keys.just_pressed(KeyCode::F8) {
+        let on = !(mode.rims || mode.bridges);
+        (mode.rims, mode.bridges) = (on, on);
+        status.say(format!(
+            "rims and bridges: {} (F8 switches)",
+            if on { "generated" } else { "the original's" }
+        ));
+    }
     let (rock, ground) = (
         keys.just_pressed(KeyCode::F3),
         // While a lesson asks for F4 to go home, that is what it does.
@@ -1442,6 +1454,8 @@ fn art_toggle(
         mode.fire = mode.ground;
         mode.blast = mode.ground && data.cfg.effects.generated_blast;
         mode.islets = mode.ground && data.cfg.fringe.generated_islets;
+        mode.rims = mode.ground && data.cfg.fringe.generated_rims;
+        mode.bridges = mode.ground && data.cfg.fringe.generated_bridges;
     }
     let which = |on: bool| if on { "generated" } else { "the original's" };
     status.say(format!("ground: {}, undersides: {}, flames: {} (F4 switches all, F3 the undersides alone, F6 the explosions)", which(mode.ground), which(mode.generated), if mode.fire { "drawn" } else { "specks" }));
@@ -1451,7 +1465,7 @@ fn art_toggle(
 #[derive(Resource, Default)]
 struct IslandsDrawn {
     count: usize,
-    art: Option<(bool, bool)>,
+    art: Option<(bool, bool, bool)>,
 }
 
 /// Draw the natural islands: all of them at the start and when the art is
@@ -1468,7 +1482,7 @@ fn sync_islands(
     tiles: Query<(Entity, &TerrainTile)>,
 ) {
     let w = sim.world();
-    let art = Some((mode.generated, mode.ground));
+    let art = Some((mode.generated, mode.ground, mode.rims));
     if drawn.count == w.islands.len() && drawn.art == art {
         return;
     }
@@ -1484,6 +1498,7 @@ fn sync_islands(
     let mut cfg = data.cfg.clone();
     cfg.fringe.generated = mode.generated;
     cfg.fringe.generated_ground = mode.ground;
+    cfg.fringe.generated_rims = mode.rims;
     let palette = data
         .install
         .palette(&data.palette)
@@ -2211,6 +2226,7 @@ fn main() {
     let cfg = Config::load(data.join("rules.toml"))
         .unwrap_or_else(|e| fail(format!("{}: {e}", data.join("rules.toml").display())));
     let (art_generated, art_ground) = (cfg.fringe.generated, cfg.fringe.generated_ground);
+    let (art_rims, art_bridges) = (cfg.fringe.generated_rims, cfg.fringe.generated_bridges);
     let (art_fire, art_blast, art_islets) = (
         cfg.effects.generated_fire,
         cfg.effects.generated_blast,
@@ -2391,6 +2407,8 @@ fn main() {
         fire: art_fire,
         blast: art_blast,
         islets: art_islets,
+        rims: art_rims,
+        bridges: art_bridges,
     })
     .init_resource::<ConstructionCache>()
     .add_systems(Startup, setup)
@@ -5548,13 +5566,15 @@ fn overlays(
             ));
         }
     }
-    // Spell icons over their bearers, the selected caster's reach, and casting, prayer, paralysis and invisibility marks.
+    // The Spell the selected unit carries, and casting, prayer, paralysis and invisibility marks.
     for (i, u) in w.units.iter().enumerate() {
         if !u.alive || u.carried_by.is_some() {
             continue;
         }
         let p = unit_to_world(u, g);
-        if let Some(spell) = &u.spell {
+        // As Tutorial Five has it, the icon shows when the bearer is clicked
+        // (its reach is `reach::shown`'s).
+        if let Some(spell) = u.spell.as_ref().filter(|_| i == player.selected) {
             if let Some(shape) =
                 lib.get_or_load(&data.install, palette, spell, &mut images, &mut layouts)
             {
@@ -5576,22 +5596,6 @@ fn overlays(
                         62.0,
                     );
                     commands.entity(e).insert(Overlay);
-                }
-                if i == player.selected && u.owner == player.id {
-                    let range = data.rules(spell).spell_range;
-                    let size = Vec2::new(
-                        ((2 * range + 1) * g.cell_w) as f32,
-                        ((2 * range + 1) * g.cell_h) as f32,
-                    );
-                    commands.spawn((
-                        solid(&white, Color::srgba(0.6, 0.4, 1.0, 0.12), size),
-                        Transform::from_translation(Vec3::new(
-                            p.x,
-                            p.y + g.cell_h as f32 / 2.0,
-                            58.0,
-                        )),
-                        Overlay,
-                    ));
                 }
             }
         }
@@ -5796,10 +5800,12 @@ fn sync_bridges(
     existing: Query<(Entity, &BridgeTile, &Sprite, &Anchor, &Transform)>,
     art: Option<Res<fire::FireArt>>,
     mut rng: Local<Option<Pcg32>>,
-    mut seen: Local<Option<(u64, u64)>>,
+    mode: Res<ArtMode>,
+    mut drawn: Local<world::BridgeArt>,
+    mut seen: Local<Option<(u64, u64, bool)>>,
 ) {
     let w = sim.world();
-    let now = Some((sim.generation, w.bridge_version));
+    let now = Some((sim.generation, w.bridge_version, mode.bridges));
     if *seen == now {
         return;
     }
@@ -5828,6 +5834,10 @@ fn sync_bridges(
         .install
         .palette(&data.palette)
         .expect("palette checked at start-up");
+    if mode.bridges {
+        world::spawn_generated_bridges(&mut commands, palette, &mut images, &mut drawn, w);
+        return;
+    }
     world::spawn_bridges(
         &mut commands,
         &data.install,

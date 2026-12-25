@@ -6,9 +6,11 @@
 //! ordered dithering, light from the top left, no smoothing). Nothing here
 //! knows about the engine: a picture is a buffer of RGBA bytes.
 
+pub mod bridge;
 pub mod fire;
 pub mod ground;
 pub mod islet;
+pub mod rim;
 pub mod rock;
 
 /// A picture: `width * height` RGBA pixels, row by row from the top.

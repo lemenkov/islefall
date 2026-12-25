@@ -422,6 +422,12 @@ shatter_pieces = 9
 # in the game). Its rock's depths, how far its outline wanders in from a
 # full ellipse, and the rows of the owner's band at the top of the rock.
 generated_islets = false
+# The rim of an island and the bridges, generated (experiments, off; `F8`
+# switches both in the game). The rim takes the place of the original's
+# rim tiles and needs `generated_ground`; `[fringe.rim]` and
+# `[fringe.deck]` shape them.
+generated_rims = false
+generated_bridges = false
 islet_depth = [20, 38]
 islet_wobble = 0.2
 islet_band = 3
@@ -450,6 +456,31 @@ unlit_flag = "unlit"
 # {techs}, {altar} (the Altar's level), {rank}, {tool}, {status} (the last thing the game had to say) and
 # {opponents} (enemies still in; allies are not counted). The last two lines show when the game
 # is decided.
+# The rim generator: colours from the darkest to the lightest, the width of
+# the belt of rock, how far its edges wander, how far corners are rounded
+# and the height of the cliff face at a lower edge, in source pixels.
+[fringe.rim]
+ramp = [[80, 46, 22], [103, 53, 23], [142, 98, 53], [178, 103, 54], [185, 123, 71], [197, 149, 60], [238, 144, 41]]
+width = 6.0
+wander = 3.0
+round = 7
+face = 3
+
+# The bridge generator: the boards of a plain and of a hardened bridge, the
+# rail lit and shaded, the girder (and cracks), the width of a board, how
+# much single pixels differ, rows of girder below the cell, and how many
+# pictures are made of each shape.
+[fringe.deck]
+ramp = [[142, 98, 53], [156, 107, 60], [162, 123, 70], [185, 123, 71], [202, 137, 89]]
+hard_ramp = [[178, 169, 173], [196, 180, 173], [204, 193, 180], [218, 213, 204]]
+rail = [82, 90, 99]
+rail_dark = [41, 28, 31]
+girder = [45, 25, 19]
+board = 4
+grain = 0.35
+skirt = 7
+variants = 4
+
 # The rock generator: colours from the darkest to the lightest (snapped to
 # the game's palette), how far the rock hangs at least, at most and at the
 # ends of a run, over how many pixels it grows to its depth, the width of

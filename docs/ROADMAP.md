@@ -79,10 +79,9 @@ In the order that changes the game most.
    original and are the default (`fringe.generated` and
    `generated_ground`; `F4` and `F3` switch back to the original's art
    in the game; see `ART.md`). Step by step: each new piece stays an
-   option until it passes. Cliff sides, rims, bridges and
-   effects may follow.
-6. **The remaining art.** The island undersides' left and right edge
-   pieces are unused; the Spell icon in the original's overlay style.
+   option until it passes. Rims with their cliff faces, bridges, islets
+   and explosions are made and wait for that comparison (`F8`, `F7`,
+   `F6`); the construction cloud may follow.
 
 ## Open questions about the original
 

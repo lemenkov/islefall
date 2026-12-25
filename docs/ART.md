@@ -84,6 +84,29 @@ original would draw), over the rock generator's underside with a band of
 the same colour where they meet. An experiment, off (`generated_islets`
 in `[fringe]`, `F7`); `artgen islet` writes one.
 
+**The rim of an island** (`rim::Rim`): a belt of rock along the island's
+whole outline, laid over the generated ground. How deep a pixel lies is
+read from the share of land in the square around it, so one rule rounds
+the corners and the bays, and noise lets the outline and the belt wander.
+The rock is lit where it faces up and left; at a lower edge, and where a
+rounded corner cuts the ground short, it drops as a dark cliff face to
+the underside. An experiment, off (`generated_rims` in `[fringe]`, `F8`;
+`[fringe.rim]` shapes it); it needs the generated ground. An Edge Farm
+still shows the ploughed copy of the original's rim tile.
+
+**Bridges** (`bridge::Deck`): each cell a boarded deck, the boards lying
+across the way one walks, a stone rail along every side that is not
+joined, a girder below (an arch where the bridge runs sideways), a ragged
+end where only one side is joined, cracks when it is cracked and pale
+boards when it is hardened, and a tongue of boards on the shore it
+touches. An experiment, off (`generated_bridges`, also `F8`;
+`[fringe.deck]`). The pieces in the sidebar stay the original's.
+
+```sh
+cargo run -p islefall-art --bin artgen -- rim rim.png
+cargo run -p islefall-art --bin artgen -- bridge bridge.png
+```
+
 **The catastrophe** (`shatter` in the game): not a picture but a way of
 breaking one. A picture that has lost its ground is cut into chunks by a
 seeded Voronoi over its own pixels; they burst outward, tumble and fall.
@@ -95,8 +118,7 @@ tile sizes drift at different speeds.
 
 ## Candidates
 
-The faces of left and right cliffs, which the original has no pieces for; bridges; the
-construction cloud. Units and buildings are
+The construction cloud. Units and buildings are
 drawn characters, not texture, and are not candidates.
 
 Other ways of making pictures were weighed: shaders (alive on screen, but

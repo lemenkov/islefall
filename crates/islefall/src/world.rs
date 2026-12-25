@@ -254,7 +254,7 @@ pub fn spawn_island(
             continue;
         };
         pieces.push((cell, piece));
-        if !ground_ramp.is_empty() && piece == isle::Piece::Filled {
+        if !ground_ramp.is_empty() && (piece == isle::Piece::Filled || cfg.fringe.generated_rims) {
             ground_cells.push(cell);
             continue;
         }
@@ -467,6 +467,19 @@ fn generated_ground(
         seed,
         |x, y| set.contains(&(min_x + (x / cw) as i32, min_y + (y / ch) as i32)),
     );
+    let pic = if fr.generated_rims {
+        let r = &fr.rim;
+        islefall_art::rim::Rim {
+            ramp: r.ramp.iter().map(|c| snap(palette, *c)).collect(),
+            width: r.width,
+            wander: r.wander,
+            round: r.round,
+            face: r.face,
+        }
+        .trim(&pic, seed)
+    } else {
+        pic
+    };
     let at = Vec3::new(
         (min_x * g.cell_w) as f32,
         -((min_y * g.cell_h) as f32),
@@ -1139,6 +1152,93 @@ pub fn ring_bearings(marks: &[Option<f32>]) -> Vec<f32> {
 pub struct BridgeTile(pub Option<Cell>);
 
 /// Draw every bridge cell of the world with the tile matching its connections.
+/// The generated pictures of bridge cells, made as they are first needed.
+#[derive(Default)]
+pub struct BridgeArt {
+    tiles: HashMap<(u8, u8, u32), Handle<Image>>,
+    landings: HashMap<u8, Handle<Image>>,
+}
+
+fn deck(
+    palette: &Palette,
+    fr: &islefall_sim::config::FringeRules,
+    g: &Grid,
+    hard: bool,
+) -> islefall_art::bridge::Deck {
+    let d = &fr.deck;
+    let ramp = if hard { &d.hard_ramp } else { &d.ramp };
+    islefall_art::bridge::Deck {
+        ramp: ramp.iter().map(|c| snap(palette, *c)).collect(),
+        rail: snap(palette, d.rail),
+        rail_dark: snap(palette, d.rail_dark),
+        girder: snap(palette, d.girder),
+        board: d.board,
+        grain: d.grain,
+        skirt: d.skirt,
+        width: g.cell_w as u32,
+        height: g.cell_h as u32,
+    }
+}
+
+/// Every bridge cell from the deck generator, and the boards it lays on
+/// the shores it touches.
+pub fn spawn_generated_bridges(
+    commands: &mut Commands,
+    palette: &Palette,
+    images: &mut Assets<Image>,
+    art: &mut BridgeArt,
+    world: &World,
+) {
+    use islefall_art::bridge::{EAST, NORTH, SOUTH, WEST};
+    let (fr, g) = (&world.cfg.fringe, &world.cfg.grid);
+    let mut draw = |image: Handle<Image>, cell: Cell, z: f32, tile: Option<Cell>| {
+        commands.spawn((
+            Sprite::from_image(image),
+            bevy::sprite::Anchor::TOP_LEFT,
+            Transform::from_xyz((cell.x * g.cell_w) as f32, -((cell.y * g.cell_h) as f32), z),
+            BridgeTile(tile),
+        ));
+    };
+    for (&cell, &state) in &world.bridges {
+        let mask = world.bridge_connections(cell);
+        let variant = variation(cell, fr.deck.variants.max(1) as usize) as u32;
+        let look = match state {
+            BridgeState::Normal => 0u8,
+            BridgeState::Cracked => 1,
+            BridgeState::Hard => 2,
+        };
+        let image = art
+            .tiles
+            .entry((mask, look, variant))
+            .or_insert_with(|| {
+                let seed = (mask as u32) << 8 | variant;
+                images.add(picture_image(deck(palette, fr, g, look == 2).tile(
+                    mask,
+                    look == 1,
+                    seed,
+                )))
+            })
+            .clone();
+        draw(image, cell, Z_BRIDGE + cell.y as f32 * 0.001, Some(cell));
+        for (side, dx, dy) in [(NORTH, 0, -1), (EAST, 1, 0), (SOUTH, 0, 1), (WEST, -1, 0)] {
+            let land = cell.offset(dx, dy);
+            if !world.is_land(land) {
+                continue;
+            }
+            let image = art
+                .landings
+                .entry(side)
+                .or_insert_with(|| {
+                    images.add(picture_image(
+                        deck(palette, fr, g, false).landing(side, side as u32),
+                    ))
+                })
+                .clone();
+            draw(image, land, Z_BRIDGE - 0.5 + land.y as f32 * 0.001, None);
+        }
+    }
+}
+
 pub fn spawn_bridges(
     commands: &mut Commands,
     install: &Installation,

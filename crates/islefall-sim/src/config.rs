@@ -122,6 +122,17 @@ pub struct FringeRules {
     /// emblem and stalag.
     #[serde(default)]
     pub generated_islets: bool,
+    /// The rim of an island from the rim generator, in place of the
+    /// original's rim tiles; it needs `generated_ground` under it.
+    #[serde(default)]
+    pub generated_rims: bool,
+    #[serde(default)]
+    pub rim: RimRules,
+    /// Bridges from the deck generator in place of the original's tiles.
+    #[serde(default)]
+    pub generated_bridges: bool,
+    #[serde(default)]
+    pub deck: DeckRules,
     /// The islet's rock, shallowest and deepest, in source pixels; how
     /// far its outline wanders in from a full ellipse; rows of the
     /// owner's band at the top of the rock.
@@ -269,6 +280,63 @@ impl Default for GroundRules {
             specks: Vec::new(),
             crack_spacing: 0.0,
             crack_colour: [20, 20, 20],
+        }
+    }
+}
+
+/// The rim generator (`[fringe.rim]`): lengths in source pixels.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct RimRules {
+    /// From the darkest to the lightest, snapped to the palette.
+    pub ramp: Vec<[u8; 3]>,
+    pub width: f64,
+    pub wander: f64,
+    pub round: u32,
+    pub face: u32,
+}
+
+impl Default for RimRules {
+    fn default() -> Self {
+        RimRules {
+            ramp: vec![[80, 46, 22], [142, 98, 53], [197, 149, 60]],
+            width: 6.0,
+            wander: 3.0,
+            round: 7,
+            face: 3,
+        }
+    }
+}
+
+/// The bridge generator (`[fringe.deck]`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DeckRules {
+    /// The boards, and those of a hardened bridge.
+    pub ramp: Vec<[u8; 3]>,
+    pub hard_ramp: Vec<[u8; 3]>,
+    pub rail: [u8; 3],
+    pub rail_dark: [u8; 3],
+    pub girder: [u8; 3],
+    pub board: u32,
+    pub grain: f64,
+    pub skirt: u32,
+    /// Pictures made of each shape, a cell taking one by its place.
+    pub variants: u32,
+}
+
+impl Default for DeckRules {
+    fn default() -> Self {
+        DeckRules {
+            ramp: vec![[142, 98, 53], [162, 123, 70], [202, 137, 89]],
+            hard_ramp: vec![[178, 169, 173], [204, 193, 180], [218, 213, 204]],
+            rail: [82, 90, 99],
+            rail_dark: [41, 28, 31],
+            girder: [45, 25, 19],
+            board: 4,
+            grain: 0.35,
+            skirt: 7,
+            variants: 4,
         }
     }
 }

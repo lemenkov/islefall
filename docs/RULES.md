@@ -621,8 +621,11 @@ Whirlwind, Twister and Vortex (`bombtwister`, `bombiitwister`,
 says (`unit` and `count` in `[spells.effects]` override); with no base to
 refuel at they fall when their flight time is up. Which creature
 each Summons conjures is Islefall's reading of the names (`bombImano` to
-`bombIIIMano`), not stated by the data. Not modelled: the Spell icon in
-the original's overlay style.
+`bombIIIMano`), not stated by the data.
+
+As Tutorial Five describes it, the icon of the Spell a unit carries and
+the line round the cells it reaches show while the unit is selected, and
+not otherwise.
 
 ## Winning
 
