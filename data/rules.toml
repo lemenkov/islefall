@@ -300,7 +300,9 @@ stun_shield = true
 [energy]
 # Radius of an Energy source's circle, in source pixels (guess; the manual only says fixed).
 range_px = 128
-# The reach is shown as stars drifting round it, this many, one turn in so many seconds.
+# The reach is shown, while placing or when clicked, as stars drifting round
+# it, this many, one turn in so many seconds; a weapon's stars keep the same
+# spacing and pace.
 stars = 12
 star_seconds = 9.0
 # The original's twinkling range stars, coloured by the source's theme.

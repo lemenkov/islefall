@@ -49,6 +49,7 @@
 
 mod fire;
 mod lessons;
+mod reach;
 mod shatter;
 mod sprites;
 mod start;
@@ -1873,6 +1874,8 @@ struct Player {
     /// The last structure clicked, for the lessons that ask the player to
     /// look at a Temple or a Whirlibase.
     seen_structure: Option<lessons::StructureSeen>,
+    /// The structure (its id) whose reach is on show since it was clicked.
+    inspected: Option<u32>,
 }
 
 #[derive(Resource)]
@@ -1966,16 +1969,9 @@ struct UnitLayer {
 #[derive(Component)]
 struct Ghost;
 
-/// The ring image used to show Energy circles, built once.
+/// The star that shows a reach when the installation's cannot, built once.
 #[derive(Resource)]
 struct RingImage(Handle<Image>);
-
-/// One star drifting round an Energy source: its centre and its place in the ring.
-#[derive(Component)]
-struct EnergyRing {
-    centre: Vec2,
-    index: u32,
-}
 
 /// Marks per-frame overlay sprites: health bars, the selection mark, flashes.
 #[derive(Component)]
@@ -2216,6 +2212,7 @@ fn main() {
         selected: 0,
         id: 0,
         seen_structure: None,
+        inspected: None,
     })
     .insert_resource(Viewer {
         type_index: 0,
@@ -2289,7 +2286,7 @@ fn main() {
             sync_bridges,
             sync_structures,
             sync_platforms,
-            sync_energy_rings,
+            reach::sync_reach.after(mouse_actions),
         )
             .run_if(resource_equals(Mode::Island)),
     )
@@ -2308,7 +2305,6 @@ fn main() {
             tint_shells,
             animate_structures,
             turn_turrets.after(animate).after(animate_structures),
-            drift_stars,
             burning,
             projectiles.before(overlays),
             structure_effects,
@@ -4823,6 +4819,14 @@ fn mouse_actions(
                     launches: s.launches.is_some(),
                     tick: w.tick,
                 });
+        // As the lessons say, clicking a weapon or an Energy source shows its reach.
+        player.inspected = w
+            .structure_at(cell)
+            .filter(|s| {
+                let rules = data.rules(&s.kind);
+                s.complete() && reach::reach_of(w, &rules, s.cell).is_some()
+            })
+            .map(|s| s.id);
         let sel = player.selected;
         // Selecting is local; everything else is a command.
         let me = player.id;
@@ -4882,6 +4886,9 @@ fn mouse_actions(
                 unit: sel,
                 geyser: g,
             }
+        } else if player.inspected.is_some() {
+            // Only looking: nobody is sent to walk there.
+            return;
         } else {
             Command::Move {
                 unit: sel,
@@ -5051,6 +5058,7 @@ fn tool_keys(
             player.tool = Tool::Empty;
             status.say("put back".to_string());
         }
+        player.inspected = None;
         return;
     }
     let slot_keys: Vec<Option<KeyCode>> = data
@@ -5592,115 +5600,12 @@ fn overlays(
     }
 }
 
-/// Draw the Energy circle of every source the player owns whenever structures change.
-fn sync_energy_rings(
-    mut commands: Commands,
-    sim: Res<Sim>,
-    data: Res<GameData>,
-    player: Res<Player>,
-    ring: Res<RingImage>,
-    mut lib: ResMut<ShapeLibrary>,
-    mut images: ResMut<Assets<Image>>,
-    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
-    existing: Query<Entity, With<EnergyRing>>,
-    mut seen: Local<Option<u64>>,
-) {
-    let w = sim.world();
-    if *seen == Some(w.structure_version) {
-        return;
-    }
-    *seen = Some(w.structure_version);
-    for e in &existing {
-        commands.entity(e).despawn();
-    }
-    let palette = data
-        .install
-        .palette(&data.palette)
-        .expect("palette checked at start-up");
-    let energy = &data.cfg.energy;
-    for s in w
-        .structures
-        .iter()
-        .filter(|s| s.owner == player.id && s.produces.is_some() && s.complete())
-    {
-        let (x, y) = s.centre().centre_px(data.grid());
-        let centre = Vec2::new(x as f32, -(y as f32));
-        // The original's twinkling stars in the theme's colour, else a generated one.
-        let theme_name = theme_name(s.produces.unwrap_or(s.theme));
-        let star = energy.star_type.as_deref().and_then(|t| {
-            let label = energy.star_labels.get(theme_name)?;
-            let shape = lib.get_or_load(&data.install, palette, t, &mut images, &mut layouts)?;
-            let seq: Vec<usize> = (0..shape.labels.len())
-                .filter(|&i| shape.labels[i].eq_ignore_ascii_case(label))
-                .collect();
-            (!seq.is_empty()).then(|| {
-                (
-                    shape.image.clone(),
-                    shape.layout.clone(),
-                    shape.frames.clone(),
-                    seq,
-                )
-            })
-        });
-        for index in 0..energy.stars {
-            match &star {
-                Some((image, layout, frames, seq)) => {
-                    let first = seq[(index as usize) % seq.len()];
-                    commands.spawn((
-                        Sprite::from_atlas_image(
-                            image.clone(),
-                            TextureAtlas {
-                                layout: layout.clone(),
-                                index: first,
-                            },
-                        ),
-                        frames[first].anchor(),
-                        Transform::from_translation(centre.extend(0.9)),
-                        ShapeSprite {
-                            sequence: seq.clone(),
-                            frames: frames.clone(),
-                            step: (index as usize) % seq.len(),
-                            playing: true,
-                            once: false,
-                            rest: None,
-                        },
-                        EnergyRing { centre, index },
-                    ));
-                }
-                None => {
-                    commands.spawn((
-                        Sprite::from_image(ring.0.clone()),
-                        Transform::from_translation(centre.extend(0.9)),
-                        EnergyRing { centre, index },
-                    ));
-                }
-            }
-        }
-    }
-}
-
 fn theme_name(t: Theme) -> &'static str {
     match t {
         Theme::Sun => "sun",
         Theme::Thunder => "thunder",
         Theme::Wind => "wind",
         Theme::Rain => "rain",
-    }
-}
-
-/// The stars circle their source, one turn every `star_seconds`.
-fn drift_stars(
-    time: Res<Time>,
-    data: Res<GameData>,
-    mut stars: Query<(&EnergyRing, &mut Transform)>,
-) {
-    let count = data.cfg.energy.stars.max(1) as f32;
-    let radius = data.cfg.energy.range_px as f32;
-    let turn = time.elapsed_secs() / data.cfg.energy.star_seconds.max(0.1) * std::f32::consts::TAU;
-    for (star, mut tf) in &mut stars {
-        let a = turn + star.index as f32 / count * std::f32::consts::TAU;
-        tf.translation.x = star.centre.x + radius * a.cos();
-        tf.translation.y = star.centre.y + radius * a.sin();
     }
 }
 

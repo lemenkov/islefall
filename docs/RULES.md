@@ -89,8 +89,16 @@ checking all this. A shooter stays on the target it is firing at while
 that remains in range (the `target_priority` hook's `is_current`), so it
 does not swing to every newcomer; and a structure's sprite survives
 changes elsewhere in the world, so a turret keeps its bearing when the
-opponent drops a building or something is destroyed. An Energy source's reach is shown as the original showed it: a ring
-of small stars drifting round it, not a drawn circle.
+opponent drops a building or something is destroyed. Reach is shown as
+the original showed it, by a line of small stars and only when asked for
+(`reach.rs`): round what is in hand while a place is being chosen, with
+the player's Energy sources beside it when it needs Energy, and round a
+standing weapon or Energy source, anyone's, once it is left-clicked, until
+a click elsewhere or Escape. The lessons say both ("while you were
+dragging..." and "at any time by left-clicking"). The line is the reach the
+rules apply: a circle for Energy, the square of cells of a shooter, the
+lanes of a cannon or a barricade post. Such a click only looks; it does
+not send the selected unit there.
 
 ## Maps
 
