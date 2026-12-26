@@ -181,7 +181,7 @@ Use `docs/ROADMAP.md` as the source of truth; this is only a quick orientation.
 - CI (`.github/workflows/ci.yml`) runs fmt, clippy with `-D warnings`, the
   tests without an installation, and `reuse lint`; keep them green. There is
   no packaging or desktop file yet. Generated art covers ground,
-  undersides and fire; generated rims, bridges, islets and explosions are
+  rims, undersides, bridges and fire; generated islets and explosions are
   options, off by default. Units and buildings come from the original
   installation.
 - Several rules figures are explicitly marked as guesses. Prefer a

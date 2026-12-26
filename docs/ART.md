@@ -56,7 +56,7 @@ theme's own filled tiles in your installation at load, so it matches the
 original rim tiles it meets; only the extra materials' colours come from
 the rules. `generated_ground` in `[fringe]` switches it on or off, `F4`
 switches it in the game together with the undersides, and `[fringe.ground.<theme>]` shapes each of the
-four themes. The rim tiles stay the original's.
+four themes. The rim is laid over it (see below).
 
 **Fire** (`fire::Flame`, `fire::Smoke`, `fire::Blast`): a flame that
 loops (a climbing noise pattern eating into a teardrop, two copies
@@ -91,8 +91,9 @@ the corners and the bays, and noise lets the outline and the belt wander.
 The rock is lit where it faces up and left; at a lower edge, and where a
 rounded corner cuts the ground short, it drops as a dark cliff face to
 the underside. As on the original's tiles, a little sky is left inside the
-cells along upper edges and sides, and none along lower ones. An experiment, off (`generated_rims` in `[fringe]`, `F8`;
-`[fringe.rim]` shapes it); it needs the generated ground. An Edge Farm
+cells along upper edges and sides, and none along lower ones. It is the
+default (`generated_rims` in `[fringe]`, `F8` switches back;
+`[fringe.rim]` shapes it) and needs the generated ground. An Edge Farm
 still shows the ploughed copy of the original's rim tile.
 
 **Bridges** (`bridge::Deck`): each cell a boarded deck, the boards lying
@@ -101,8 +102,8 @@ joined, a girder below (an arch where the bridge runs sideways), a ragged
 end where only one side is joined, cracks when it is cracked and pale
 boards when it is hardened, and a tongue of boards on the shore it
 touches. It lies low in its cells, as the original's does: sky over the
-upper rail, the lower rail just below the cell. An experiment, off (`generated_bridges`, also `F8`;
-`[fringe.deck]`). The pieces in the sidebar stay the original's.
+upper rail, the lower rail just below the cell. The default too
+(`generated_bridges`, also `F8`; `[fringe.deck]`). The pieces in the sidebar stay the original's.
 
 ```sh
 cargo run -p islefall-art --bin artgen -- rim rim.png

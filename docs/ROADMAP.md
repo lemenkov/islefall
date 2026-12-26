@@ -75,13 +75,13 @@ In the order that changes the game most.
    integration already runs the tests, `reuse lint`, formatting and
    clippy on every push.
 5. **Art of our own.** `crates/islefall-art` generates an island's
-   underside and its ground from a seed. Both passed beside the
-   original and are the default (`fringe.generated` and
-   `generated_ground`; `F4` and `F3` switch back to the original's art
-   in the game; see `ART.md`). Step by step: each new piece stays an
-   option until it passes. Rims with their cliff faces, bridges, islets
-   and explosions are made and wait for that comparison (`F8`, `F7`,
-   `F6`); the construction cloud may follow.
+   underside, its ground and rim, and the bridges from a seed. All passed
+   beside the original and are the default (`fringe.generated`,
+   `generated_ground`, `generated_rims` and `generated_bridges`; `F4`,
+   `F3` and `F8` switch back to the original's art in the game; see
+   `ART.md`). Step by step: each new piece stays an
+   option until it passes. Islets and explosions are made and wait for that
+   comparison (`F7`, `F6`); the construction cloud may follow.
 
 ## Open questions about the original
 

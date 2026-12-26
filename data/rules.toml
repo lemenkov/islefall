@@ -422,12 +422,12 @@ shatter_pieces = 9
 # in the game). Its rock's depths, how far its outline wanders in from a
 # full ellipse, and the rows of the owner's band at the top of the rock.
 generated_islets = false
-# The rim of an island and the bridges, generated (experiments, off; `F8`
-# switches both in the game). The rim takes the place of the original's
+# The rim of an island and the bridges, generated (`F8` switches both
+# back to the original's in the game). The rim takes the place of the original's
 # rim tiles and needs `generated_ground`; `[fringe.rim]` and
 # `[fringe.deck]` shape them.
-generated_rims = false
-generated_bridges = false
+generated_rims = true
+generated_bridges = true
 islet_depth = [20, 38]
 islet_wobble = 0.2
 islet_band = 3
