@@ -90,7 +90,8 @@ read from the share of land in the square around it, so one rule rounds
 the corners and the bays, and noise lets the outline and the belt wander.
 The rock is lit where it faces up and left; at a lower edge, and where a
 rounded corner cuts the ground short, it drops as a dark cliff face to
-the underside. An experiment, off (`generated_rims` in `[fringe]`, `F8`;
+the underside. As on the original's tiles, a little sky is left inside the
+cells along upper edges and sides, and none along lower ones. An experiment, off (`generated_rims` in `[fringe]`, `F8`;
 `[fringe.rim]` shapes it); it needs the generated ground. An Edge Farm
 still shows the ploughed copy of the original's rim tile.
 
@@ -99,7 +100,8 @@ across the way one walks, a stone rail along every side that is not
 joined, a girder below (an arch where the bridge runs sideways), a ragged
 end where only one side is joined, cracks when it is cracked and pale
 boards when it is hardened, and a tongue of boards on the shore it
-touches. An experiment, off (`generated_bridges`, also `F8`;
+touches. It lies low in its cells, as the original's does: sky over the
+upper rail, the lower rail just below the cell. An experiment, off (`generated_bridges`, also `F8`;
 `[fringe.deck]`). The pieces in the sidebar stay the original's.
 
 ```sh

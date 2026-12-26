@@ -458,17 +458,21 @@ unlit_flag = "unlit"
 # is decided.
 # The rim generator: colours from the darkest to the lightest, the width of
 # the belt of rock, how far its edges wander, how far corners are rounded
-# and the height of the cliff face at a lower edge, in source pixels.
+# the height of the cliff face at a lower edge, and the sky left inside the
+# cells along upper edges and along the sides, in source pixels.
 [fringe.rim]
 ramp = [[80, 46, 22], [103, 53, 23], [142, 98, 53], [178, 103, 54], [185, 123, 71], [197, 149, 60], [238, 144, 41]]
 width = 6.0
 wander = 3.0
 round = 7
 face = 3
+inset_top = 2
+inset_side = 2
 
 # The bridge generator: the boards of a plain and of a hardened bridge, the
 # rail lit and shaded, the girder (and cracks), the width of a board, how
-# much single pixels differ, rows of girder below the cell, and how many
+# much single pixels differ, rows of girder below the deck, rows of sky over
+# an upper rail, rows the lower rail hangs below its cell, and how many
 # pictures are made of each shape.
 [fringe.deck]
 ramp = [[142, 98, 53], [156, 107, 60], [162, 123, 70], [185, 123, 71], [202, 137, 89]]
@@ -478,7 +482,9 @@ rail_dark = [41, 28, 31]
 girder = [45, 25, 19]
 board = 4
 grain = 0.35
-skirt = 7
+skirt = 6
+inset = 2
+drop = 1
 variants = 4
 
 # The rock generator: colours from the darkest to the lightest (snapped to

@@ -126,7 +126,7 @@ fn main() -> ExitCode {
         }
         Command::Bridge { seed, out } => {
             let deck = Deck::default();
-            let (w, h) = (deck.width + 2, deck.height + deck.skirt + 2);
+            let (w, h) = (deck.width + 2, deck.height + deck.drop + deck.skirt + 2);
             let mut sheet = Picture::new(w * 15, h * 2);
             for mask in 1..16u8 {
                 for cracked in [false, true] {

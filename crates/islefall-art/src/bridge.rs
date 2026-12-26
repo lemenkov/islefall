@@ -29,8 +29,12 @@ pub struct Deck {
     pub board: u32,
     /// How much single pixels differ from their neighbours.
     pub grain: f64,
-    /// Rows of girder under the cell.
+    /// Rows of girder under the deck.
     pub skirt: u32,
+    /// Rows of sky over an upper rail, and how far the lower rail hangs
+    /// below the cell.
+    pub inset: u32,
+    pub drop: u32,
     /// The cell.
     pub width: u32,
     pub height: u32,
@@ -51,7 +55,9 @@ impl Default for Deck {
             girder: [45, 25, 19],
             board: 4,
             grain: 0.35,
-            skirt: 7,
+            skirt: 6,
+            inset: 2,
+            drop: 1,
             width: 16,
             height: 11,
         }
@@ -87,22 +93,41 @@ impl Deck {
         ((length as f64 * share) as u32 + across % 2).min(length)
     }
 
-    /// One cell, joined on the sides in `mask`: `width` wide, and `skirt`
-    /// rows taller than the cell for the girder below it.
+    /// The first row of the deck and the row after its last. Seen from
+    /// above and in front, a bridge lies a little low in its cells: sky
+    /// shows over an upper rail and the lower rail hangs below the cell.
+    /// A deck joined to the north starts at the cell's edge, over the last
+    /// rows of the one above it.
+    fn rows(&self, mask: u8) -> (u32, u32) {
+        let h = self.height.max(6);
+        let top = if mask & NORTH != 0 {
+            0
+        } else {
+            self.inset.min(h / 2)
+        };
+        (top, h + self.drop)
+    }
+
+    /// One cell, joined on the sides in `mask`: `width` wide, and `drop`
+    /// and `skirt` rows taller than the cell for what hangs below it.
     pub fn tile(&self, mask: u8, cracked: bool, seed: u32) -> Picture {
-        let (w, h) = (self.width.max(6), self.height.max(6));
-        let mut pic = Picture::new(w, h + self.skirt);
+        let w = self.width.max(6);
+        let (top, foot) = self.rows(mask);
+        let mut pic = Picture::new(w, foot + self.skirt);
         let grain = Perlin::new(seed);
         let joined = |side: u8| mask & side != 0;
         let across = joined(EAST) || joined(WEST);
         let end = mask.count_ones() == 1;
         let decked = |x: u32, y: u32| {
+            if y < top || y >= foot {
+                return false;
+            }
             if !end {
                 return true;
             }
             match mask {
-                NORTH => y < self.broken(h, x, seed),
-                SOUTH => h - 1 - y < self.broken(h, x, seed),
+                NORTH => y - top < self.broken(foot - top, x, seed),
+                SOUTH => foot - 1 - y < self.broken(foot - top, x, seed),
                 WEST => x < self.broken(w, y, seed),
                 _ => w - 1 - x < self.broken(w, y, seed),
             }
@@ -117,38 +142,44 @@ impl Deck {
                         _ => side == NORTH || side == SOUTH,
                     }
         };
-        for y in 0..h {
+        for y in top..foot {
             for x in 0..w {
                 if !decked(x, y) {
                     continue;
                 }
                 // How far in from the nearest railed side.
                 let mut rail = u32::MAX;
-                for (side, d) in [(NORTH, y), (WEST, x), (EAST, w - 1 - x), (SOUTH, h - 1 - y)] {
+                for (side, d) in [
+                    (NORTH, y - top),
+                    (WEST, x),
+                    (EAST, w - 1 - x),
+                    (SOUTH, foot - 1 - y),
+                ] {
                     if flank(side) {
                         rail = rail.min(d);
                     }
                 }
-                // Posts where two joined sides meet.
-                let post = !end
+                // Where two joined sides meet, the neighbours' rails end in
+                // a post: as deep as the sky over the upper rail beside it.
+                let corner = !end
                     && (x < 2 && joined(WEST) || x + 2 >= w && joined(EAST))
-                    && (y < 2 && joined(NORTH) || y + 2 >= h && joined(SOUTH));
+                    && (joined(NORTH) && y <= self.inset || joined(SOUTH) && y + 1 == foot);
                 let ragged = end
                     && [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)]
                         .iter()
                         .any(|(dx, dy)| {
                             let (nx, ny) = (x as i32 + dx, y as i32 + dy);
                             nx >= 0
-                                && ny >= 0
+                                && ny >= top as i32
                                 && nx < w as i32
-                                && ny < h as i32
+                                && ny < foot as i32
                                 && !decked(nx as u32, ny as u32)
                         });
                 let colour = if ragged {
                     self.girder
-                } else if rail == 0 {
+                } else if rail == 0 || corner && (x == 0 || x + 1 == w) {
                     self.rail
-                } else if rail == 1 || post {
+                } else if rail == 1 || corner {
                     self.rail_dark
                 } else {
                     self.boards(x, y, across, seed, &grain)
@@ -157,9 +188,9 @@ impl Deck {
             }
         }
         if cracked {
-            self.cracks(&mut pic, h, seed);
+            self.cracks(&mut pic, foot, seed);
         }
-        self.girders(&mut pic, h, across && !joined(SOUTH));
+        self.girders(&mut pic, foot, across && !joined(SOUTH));
         pic
     }
 
@@ -192,7 +223,7 @@ impl Deck {
             };
             let u = (x as f64 + 0.5 - w as f64 / 2.0).abs() / (w as f64 / 2.0);
             let deep = if arch {
-                (self.skirt as f64 * (0.55 + 0.45 * u * u)).round() as u32
+                (self.skirt as f64 * (0.6 + 0.4 * u * u)).round() as u32
             } else if u < 0.2 {
                 self.skirt.min(5)
             } else {
@@ -215,12 +246,17 @@ impl Deck {
     /// of land that lies on `side` of the bridge.
     pub fn landing(&self, side: u8, seed: u32) -> Picture {
         let (w, h) = (self.width.max(6), self.height.max(6));
-        let mut pic = Picture::new(w, h);
+        // Beside a bridge the tongue lies as low as its deck.
+        let (top, foot) = match side {
+            EAST | WEST => self.rows(side),
+            _ => (0, h),
+        };
+        let mut pic = Picture::new(w, foot);
         let grain = Perlin::new(seed);
-        for y in 0..h {
+        for y in top..foot {
             for x in 0..w {
-                let (xf, yf) = (x as f64 + 0.5, y as f64 + 0.5);
-                let (wf, hf) = (w as f64, h as f64);
+                let (xf, yf) = (x as f64 + 0.5, (y - top) as f64 + 0.5);
+                let (wf, hf) = (w as f64, (foot - top) as f64);
                 let (off, reach, lateral) = match side {
                     NORTH => (hf - yf, hf * 0.55, (xf / wf - 0.5) * 2.0),
                     SOUTH => (yf, hf * 0.55, (xf / wf - 0.5) * 2.0),
@@ -260,7 +296,7 @@ mod tests {
                 continue;
             }
             let p = d.tile(mask, false, 3);
-            for (side, x, y) in [(NORTH, 8, 0), (EAST, 15, 5), (SOUTH, 8, 10), (WEST, 0, 5)] {
+            for (side, x, y) in [(NORTH, 8, 2), (EAST, 15, 5), (SOUTH, 8, 11), (WEST, 0, 5)] {
                 assert_eq!(
                     at(&p, x, y) == d.rail,
                     mask & side == 0,
@@ -277,12 +313,23 @@ mod tests {
             let p = d.tile(NORTH, false, seed);
             assert!((0..16).all(|x| p.alpha(x, 0) > 0));
             let p = d.tile(WEST, false, seed);
-            assert!((0..11).all(|y| p.alpha(0, y) > 0));
+            assert!((2..12).all(|y| p.alpha(0, y) > 0));
             assert!(
-                (0..11).any(|y| p.alpha(15, y) == 0),
+                (2..12).any(|y| p.alpha(15, y) == 0),
                 "the far side is ragged"
             );
         }
+    }
+
+    #[test]
+    fn a_bridge_lies_low_in_its_cells_and_joins_the_one_above_without_a_gap() {
+        let d = Deck::default();
+        let p = d.tile(EAST | WEST, false, 3);
+        assert!((0..16).all(|x| p.alpha(x, 1) == 0 && p.alpha(x, 2) > 0));
+        assert_eq!(at(&p, 8, 11), d.rail, "the lower rail is under the cell");
+        assert!(p.height <= 18, "no deeper than the original's tiles");
+        let p = d.tile(NORTH | SOUTH, false, 3);
+        assert!((0..12).all(|y| p.alpha(8, y) > 0));
     }
 
     #[test]
@@ -291,7 +338,7 @@ mod tests {
         let all = NORTH | EAST | SOUTH | WEST;
         assert_eq!(d.tile(all, true, 5), d.tile(all, true, 5));
         assert_ne!(d.tile(all, true, 5), d.tile(all, false, 5));
-        assert_eq!(d.tile(all, false, 5).height, d.height + d.skirt);
+        assert_eq!(d.tile(all, false, 5).height, d.height + d.drop + d.skirt);
     }
 
     #[test]

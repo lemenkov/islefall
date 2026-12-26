@@ -294,6 +294,9 @@ pub struct RimRules {
     pub wander: f64,
     pub round: u32,
     pub face: u32,
+    /// Sky left in the cells along upper edges and along the sides.
+    pub inset_top: u32,
+    pub inset_side: u32,
 }
 
 impl Default for RimRules {
@@ -304,6 +307,8 @@ impl Default for RimRules {
             wander: 3.0,
             round: 7,
             face: 3,
+            inset_top: 2,
+            inset_side: 2,
         }
     }
 }
@@ -321,6 +326,10 @@ pub struct DeckRules {
     pub board: u32,
     pub grain: f64,
     pub skirt: u32,
+    /// Rows of sky over an upper rail, and rows the lower rail hangs
+    /// below its cell.
+    pub inset: u32,
+    pub drop: u32,
     /// Pictures made of each shape, a cell taking one by its place.
     pub variants: u32,
 }
@@ -335,7 +344,9 @@ impl Default for DeckRules {
             girder: [45, 25, 19],
             board: 4,
             grain: 0.35,
-            skirt: 7,
+            skirt: 6,
+            inset: 2,
+            drop: 1,
             variants: 4,
         }
     }

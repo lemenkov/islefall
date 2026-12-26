@@ -475,6 +475,8 @@ fn generated_ground(
             wander: r.wander,
             round: r.round,
             face: r.face,
+            inset_top: r.inset_top,
+            inset_side: r.inset_side,
         }
         .trim(&pic, seed)
     } else {
@@ -1175,6 +1177,8 @@ fn deck(
         board: d.board,
         grain: d.grain,
         skirt: d.skirt,
+        inset: d.inset,
+        drop: d.drop,
         width: g.cell_w as u32,
         height: g.cell_h as u32,
     }

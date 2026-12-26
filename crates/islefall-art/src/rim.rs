@@ -20,6 +20,10 @@ pub struct Rim {
     pub round: u32,
     /// Height of the cliff face under a lower edge.
     pub face: u32,
+    /// Sky left inside the cells along an upper edge and along the sides;
+    /// a lower edge fills its cells, down to the underside.
+    pub inset_top: u32,
+    pub inset_side: u32,
 }
 
 impl Default for Rim {
@@ -38,6 +42,8 @@ impl Default for Rim {
             wander: 3.0,
             round: 7,
             face: 3,
+            inset_top: 2,
+            inset_side: 2,
         }
     }
 }
@@ -78,14 +84,19 @@ impl Rim {
     pub fn trim(&self, ground: &Picture, seed: u32) -> Picture {
         let (w, h) = (ground.width, ground.height);
         let land = |x: i64, y: i64| x >= 0 && y >= 0 && ground.alpha(x as u32, y as u32) > 0;
-        let depths = self.depths(w, h, &land);
+        // The island proper keeps clear of its cells' upper and side edges.
+        let (top, side) = (self.inset_top as i64, self.inset_side as i64);
+        let shore = |x: i64, y: i64| {
+            land(x, y) && land(x, y - top) && land(x - side, y) && land(x + side, y)
+        };
+        let depths = self.depths(w, h, &shore);
         let (outer, inner) = (Perlin::new(seed), Perlin::new(seed.wrapping_add(17)));
         let grain = Perlin::new(seed.wrapping_add(29));
         let depth = |x: u32, y: u32| {
             let p = [x as f64 / 4.3, y as f64 / 3.3];
             depths[(y * w + x) as usize] - self.wander * (0.35 + 0.65 * outer.get(p)).max(0.0)
         };
-        let solid = |x: i64, y: i64| land(x, y) && depth(x as u32, y as u32) > 0.0;
+        let solid = |x: i64, y: i64| shore(x, y) && depth(x as u32, y as u32) > 0.0;
         let mut pic = Picture::new(w, h);
         for y in 0..h {
             for x in 0..w {
@@ -172,6 +183,26 @@ mod tests {
             assert!(rim.ramp.contains(&colour(&p, x, y)), "rock at {x},{y}");
         }
         assert_eq!(p, rim.trim(&ground, 9), "the same seed, the same rim");
+    }
+
+    #[test]
+    fn sky_shows_inside_the_upper_and_side_cells_but_not_the_lower() {
+        let p = Rim::default().trim(&island(), 9);
+        let mean = |sky: &dyn Fn(u32) -> u32, from: u32, to: u32| {
+            (from..to).map(sky).sum::<u32>() as f64 / (to - from) as f64
+        };
+        let top = mean(
+            &|x| (0..20).take_while(|&y| p.alpha(x, y) == 0).count() as u32,
+            15,
+            113,
+        );
+        let left = mean(
+            &|y| (0..20).take_while(|&x| p.alpha(x, y) == 0).count() as u32,
+            15,
+            73,
+        );
+        assert!((2.0..3.5).contains(&top), "over the top {top}");
+        assert!((2.0..3.5).contains(&left), "beside the left {left}");
     }
 
     #[test]
