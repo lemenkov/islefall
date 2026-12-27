@@ -53,28 +53,42 @@ pub fn fort_to_map(
         ..MapDef::default()
     };
 
-    // Who sits where: the seat the file was saved from is the player, the
-    // others become opponents in file order.
-    let mut seats: Vec<(usize, u8)> = Vec::new(); // (fortress index, file player number)
+    // Who sits where: the seat the file was saved from is the player, or the
+    // one numbered 1 where no Temple says so; the others become opponents in
+    // file order. A fortress of nothing but a High Priest is a seat nobody
+    // took, and must not pass for the player whose number its place suggests.
+    let mut seats: BTreeMap<usize, u8> = BTreeMap::new(); // fortress index -> file player number
     for (k, f) in fortfile.fortresses.iter().enumerate() {
+        let vacant = f
+            .items
+            .iter()
+            .all(|i| fc.units.get(&code_key(i.code)) == Some(&fc.priest));
+        if vacant {
+            continue;
+        }
         let number = f
             .items
             .iter()
             .filter(|i| i.code == fort::CODE_TEMPLE || fort::CODE_ALTARS.contains(&i.code))
             .find_map(Item::owner)
             .unwrap_or(k as u8 + 1);
-        seats.push((k, number));
+        seats.insert(k, number);
     }
-    let local = fortfile
-        .fortresses
-        .iter()
-        .position(|f| f.items.iter().any(Item::is_local_temple))
-        .unwrap_or(0);
+    let marked = |k: &usize| {
+        let f = &fortfile.fortresses[*k];
+        f.items.iter().any(Item::is_local_temple)
+    };
+    let local = seats
+        .keys()
+        .copied()
+        .find(marked)
+        .or_else(|| seats.iter().find(|(_, n)| **n == 1).map(|(&k, _)| k))
+        .or_else(|| seats.keys().next().copied());
     let mut ours: BTreeMap<u8, u8> = BTreeMap::new();
-    let mut order: Vec<usize> = vec![local];
-    order.extend((0..fortfile.fortresses.len()).filter(|&k| k != local));
-    for (our, &k) in order.iter().enumerate() {
-        ours.insert(seats[k].1, our as u8);
+    let mut order: Vec<usize> = local.into_iter().collect();
+    order.extend(seats.keys().copied().filter(|&k| Some(k) != local));
+    for (our, k) in order.iter().enumerate() {
+        ours.insert(seats[k], our as u8);
     }
     let owner_of = |item: &Item| {
         item.owner()
@@ -138,9 +152,18 @@ pub fn fort_to_map(
 
     // Everything else in the world table.
     let mut bridges: BTreeMap<u8, Vec<[i32; 2]>> = BTreeMap::new();
+    // Breaking Through! has the player's Temple on a bridge in mid-sky,
+    // where none can stand: such a one goes to its owner's fortress.
+    let mut homeless: BTreeSet<u8> = BTreeSet::new();
     for item in &fortfile.items {
         let at = Cell::new(item.x, item.y);
         match item.code {
+            fort::CODE_TEMPLE
+                if !ground.contains_key(&at)
+                    && item.owner().is_some_and(|n| ours.contains_key(&n)) =>
+            {
+                homeless.insert(owner_of(item));
+            }
             fort::CODE_GROUND => {}
             c if fort::CODE_BRIDGES.contains(&c) => bridges
                 .entry(fc.bridge_owner)
@@ -178,7 +201,7 @@ pub fn fort_to_map(
         None => (Cell::new(world.x / 2, world.y / 2), fc.ring_margin),
     };
     let mut rng = Rng::new(fortfile.items.len() as u64 * 131 + fortfile.fortresses.len() as u64);
-    let n = fortfile.fortresses.len();
+    let n = order.len();
     for (our, &k) in order.iter().enumerate() {
         let f = &fortfile.fortresses[k];
         let (cw, ch) = f.canvas_size();
@@ -187,7 +210,7 @@ pub fn fort_to_map(
             (s.x - cw / 2).clamp(0, (world.x - cw).max(0)),
             (s.y - ch / 2).clamp(0, (world.y - ch).max(0)),
         );
-        let number = seats[k].1;
+        let number = seats[&k];
         // Tutorials and scripted battles can switch the computer player off
         // and take its Temple away while leaving its buildings in place.
         let ai_off = our > 0 && mission.and_then(|m| m.ai_int(number as usize, "off")) == Some(1);
@@ -251,6 +274,24 @@ pub fn fort_to_map(
             if let Some(kind) = kind {
                 keep.extend(footprint(at, foot(&kind)));
                 placements.push((kind, at));
+            }
+        }
+        if homeless.contains(&(our as u8)) && !no_temple {
+            let taken: BTreeSet<Cell> = keep.iter().copied().collect();
+            let (w, h) = foot(&temple_kind);
+            let middle = Cell::new((cw + w) / 2, (ch + h) / 2);
+            let spot = (h..ch - 1)
+                .flat_map(|y| (w..cw - 1).map(move |x| Cell::new(x, y)))
+                .filter(|&at| footprint(at, (w, h)).iter().all(|c| !taken.contains(c)))
+                .min_by_key(|at| ((at.x - middle.x).abs() + (at.y - middle.y).abs(), *at));
+            match spot {
+                Some(at) => {
+                    keep.extend(footprint(at, (w, h)));
+                    placements.push((temple_kind.clone(), at));
+                }
+                None => report
+                    .notes
+                    .push(format!("no room at home for the Temple of seat {number}")),
             }
         }
         let island = blob(&mut rng, cw, ch, cfg.generate.fill, &keep);
@@ -323,7 +364,7 @@ pub fn fort_to_map(
                 move_seconds,
                 enemy,
                 collectors: count("collectors"),
-                settles: false,
+                settles: fc.opponents_settle,
                 geyser_attachments: count("geyserattachments"),
                 recharge_rate: count("moneyrechargerate"),
                 bridge_draw_rate: count("bridgedrawrate").map(|r| r.max(1)),
@@ -563,6 +604,83 @@ mod tests {
     }
 
     #[test]
+    fn without_a_marked_temple_the_player_is_number_one() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        // As in Breaking Through: the enemy first, the player without a Temple.
+        let theirs = vec![vec![
+            (0x7d, 0x7b, vec![2, 1, 0x85, 0]),
+            (0x18, CODE_TEMPLE, vec![2, 2, 0]),
+        ]];
+        let mine = vec![vec![(0x7d, 0x7c, vec![1, 1, 0x85, 0])]];
+        let f = Fort::parse(&encode(12, "Fred", &[], &[theirs, mine])).unwrap();
+        let mission = Mission::parse("[Header]\nai2Name = \"Prince\"\n");
+        let (m, _) = fort_to_map(&f, Some(&mission), &cfg, "test", &|_| (3, 3));
+        assert_eq!(m.numbers, BTreeMap::from([(0, 1), (1, 2)]));
+        assert_eq!(m.names.get(&1).map(String::as_str), Some("Prince"));
+        assert_eq!(m.opponents.len(), 1);
+        assert!(m.opponents[0].settles, "[fort].opponents_settle");
+    }
+
+    #[test]
+    fn a_temple_in_mid_sky_goes_to_its_owners_fortress() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        let mut table = vec![Vec::new(); 256];
+        table[100].push((0x55, 0xfe, vec![0x20]));
+        table[100].push((0x55, CODE_TEMPLE, vec![0x81, 1, 0]));
+        let mine = vec![vec![(0x9a, 0x7c, vec![1, 1, 0x85, 0])]; 1];
+        let f = Fort::parse(&encode(12, "Fred", &table, &[mine])).unwrap();
+        let foot = |k: &str| if k == "dais" { (7, 7) } else { (8, 6) };
+        let (m, _) = fort_to_map(&f, None, &cfg, "test", &foot);
+        let temple = m
+            .structures
+            .iter()
+            .find(|s| s.kind == "rainvortex")
+            .expect("the player has a Temple");
+        let altar = m.structures.iter().find(|s| s.kind == "dais").unwrap();
+        let home = m.islands.iter().find(|i| i.owner == Some(0)).unwrap();
+        let cells = |s: &PlacementDef| -> BTreeSet<Cell> {
+            footprint(Cell::new(s.at[0], s.at[1]), foot(&s.kind))
+                .into_iter()
+                .collect()
+        };
+        assert!(
+            cells(temple)
+                .iter()
+                .all(|c| home.cells.contains(&[c.x, c.y]))
+        );
+        assert!(
+            cells(temple).is_disjoint(&cells(altar)),
+            "clear of the Altar"
+        );
+    }
+
+    #[test]
+    fn a_seat_nobody_took_neither_plays_nor_takes_anothers_number() {
+        let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
+        // As in Enemy Territory: a lone priest in second place, and the real
+        // number 2 after it.
+        let seat = |n: u8, top: u8| {
+            vec![vec![
+                (0x7d, 0x7b, vec![n, 1, 0x85, 0]),
+                (0x18, CODE_TEMPLE, vec![top | n, n, 0]),
+            ]]
+        };
+        let vacant = vec![vec![(0x7b, CODE_PRIEST, vec![1])]];
+        let f = Fort::parse(&encode(
+            14,
+            "Player",
+            &[],
+            &[seat(3, 0), vacant, seat(1, 0x80), seat(2, 0)],
+        ))
+        .unwrap();
+        let mission = Mission::parse("[Header]\nai3AllyList = \"2\"\n");
+        let (m, _) = fort_to_map(&f, Some(&mission), &cfg, "test", &|_| (3, 3));
+        assert_eq!(m.numbers, BTreeMap::from([(0, 1), (1, 3), (2, 2)]));
+        assert_eq!(m.opponents.len(), 2);
+        assert_eq!(m.allies, vec![[1, 2]]);
+    }
+
+    #[test]
     fn a_missions_opponent_habits_reach_the_map() {
         let cfg = Config::parse(include_str!("../../../data/rules.toml")).unwrap();
         let f = two_seat_fort();
@@ -679,6 +797,7 @@ mod tests {
                 .find(&format!("{fort_name}.fort"))
                 .unwrap_or_else(|| panic!("no {fort_name}.fort"));
             let fort = Fort::parse(&inst.archive.read(index)).unwrap();
+            assert_eq!(fort.skipped_chunks, 0, "{fort_name} is read whole");
             fort_to_map(&fort, Some(&mission), &cfg, &fort_name, &foot).0
         };
         let is_temple = |kind: &str| cfg.fort.temples.values().any(|t| t == kind);
@@ -710,7 +829,16 @@ mod tests {
                 .any(|s| s.owner == 1 && is_temple(&s.kind)),
             "tutorial5 has no aiNoTemple, so its Temple stays"
         );
+        for stem in ["breakingthrough", "runforit"] {
+            let m = load(stem);
+            assert_eq!(m.opponents.len(), 1, "{stem} has its enemy");
+            for owner in 0..2 {
+                let temples = m.structures.iter().filter(|s| is_temple(&s.kind));
+                assert_eq!(temples.filter(|s| s.owner == owner).count(), 1, "{stem}");
+            }
+        }
         let enemy_territory = load("enemyterritory");
+        assert_eq!(enemy_territory.opponents.len(), 3, "and no vacant seats");
         assert!(
             enemy_territory
                 .opponents

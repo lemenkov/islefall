@@ -551,14 +551,26 @@ that is not in production borrows a Workshop's slot for the drop, as you
 would swap what the Production window offers. When the original's opponents
 did any of this is not known.
 
-An opponent whose map entry says `settles` (those of random maps and of
-`demo`) builds itself up from a bare fortress. It raises a Workshop able to
+An opponent whose map entry says `settles` (those of random maps, of
+`demo` and, by `fort.opponents_settle`, of the campaign) builds itself up from a bare fortress. It raises a Workshop able to
 make its shooter, keeps `ai.transports` Transports, lays its bridge only
 where a generator can follow within Energy, moves the line of generators
-forward along it, and drops shooters once there is an enemy structure or
+forward along it (`ai.generator_stride` cells at a time, or as soon as the
+bridge can go no further without), and drops shooters once there is an enemy structure or
 bridge within twice their range. On random maps it first bridges to
-`generate.opponent_geysers` geysers. Campaign opponents keep what the
-scenario gave them; only Transports are replaced, up to `aiNCollectors`.
+`generate.opponent_geysers` geysers; on the way to them it does turn to an
+enemy it comes upon. When its bridge has landed on the enemy's island it
+sees to it that another end stays open within Energy and in reach of
+something, for a gun needs one. In the campaign it keeps as many
+Transports as `aiNCollectors` says.
+
+Every opponent's bridge goes by the steps through open sky that are left to
+the target, round islands and other bridges, and each piece must leave an
+end to go on from. A piece that gains nothing stays in the Production
+window until it is laid, so when all on offer are such the opponent lays
+one on its own far shore for the next. It bridges and drops only from
+ground the stream reaches: scenarios give it outlying generators nothing
+joins to its home, and what goes up beside those is never finished.
 
 A campaign mission adjusts these habits through its header. `aiNCollectors`
 caps how many Transports harvest at once and `aiNGeyserAttachments` sends the

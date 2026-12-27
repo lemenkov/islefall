@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 
+use super::way::Way;
 use crate::grid::Cell;
 use crate::rules::{TypeRules, Walk};
 use crate::script::Scripts;
@@ -80,7 +81,7 @@ impl Ai {
         out
     }
 
-    fn power(&self, world: &World) -> i32 {
+    pub(super) fn power(&self, world: &World) -> i32 {
         world.powers[self.owner as usize % world.cfg.sim.max_players]
     }
 
@@ -105,11 +106,11 @@ impl Ai {
                 cells.extend(island.cells());
             }
         }
+        let supplied = self.supplied(world);
+        cells.retain(|c| supplied(c));
         let r = self.shooter_reach;
-        for (&end, &o) in &world.bridge_owners {
-            if o == self.owner && world.is_open_end(end) {
-                cells.extend((-r..=r).flat_map(|dy| (-r..=r).map(move |dx| end.offset(dx, dy))));
-            }
+        for end in self.open_ends(world) {
+            cells.extend((-r..=r).flat_map(|dy| (-r..=r).map(move |dx| end.offset(dx, dy))));
         }
         let mut scored: Vec<(K, Cell)> = cells
             .into_iter()
@@ -477,27 +478,39 @@ impl Ai {
         None
     }
 
-    /// A generator at the site nearest the target that Energy reaches, so
-    /// the line of them follows the bridge. No more go to one place than
-    /// `shooter` needs Energies.
+    /// A generator at the site nearest the target that Energy reaches,
+    /// so the line of them follows the bridge: at least `stride` steps on
+    /// from the last, and no more than `need` to one place.
     pub(super) fn advance_energy(
         &self,
         world: &mut World,
-        shooter: &TypeRules,
+        need: usize,
+        stride: i32,
         kit: &AiKit,
         scripts: &Scripts,
     ) -> Option<AiMove> {
         let (kind, rules) = &kit.generator;
-        let need = shooter.energy.map(|n| n.total()).unwrap_or(1).max(1) as usize;
-        let sources: Vec<i32> = world
+        // Outlying ones nothing joins to home are no part of the line.
+        let supplied = self.supplied(world);
+        // As far as a bridge has to go from it; inland, behind all of those.
+        let way = Way::new(world, self.landing(world));
+        let left = |s: &Structure| {
+            let steps = s.adjacent_cells().into_iter().filter_map(|c| way.steps(c));
+            let inland = Self::distance(s.centre(), self.target);
+            steps.min().map_or((true, inland), |steps| (false, steps))
+        };
+        let sources: Vec<(bool, i32)> = world
             .structures
             .iter()
             .filter(|s| s.owner == self.owner && s.produces.is_some())
-            .map(|s| Self::distance(s.centre(), self.target))
+            .filter(|s| s.cells().any(|c| supplied(&c)))
+            .map(left)
             .collect();
         let sites = self.sites(world, rules, |p| {
-            let d = Self::distance(p.centre(), self.target);
-            let crowded = sources.iter().filter(|&&s| s <= d).count() >= need;
+            let d = left(p);
+            // Inland there is no telling; the way out to the shore is short.
+            let on = (d.0, d.1.saturating_add(if d.0 { 0 } else { stride }));
+            let crowded = sources.iter().filter(|&&s| s <= d || s < on).count() >= need;
             let powered =
                 !world.energy_enforced || world.check_energy(self.owner, rules, p.cell).is_ok();
             (!crowded && powered).then_some(d)
@@ -545,7 +558,7 @@ impl Ai {
     /// Whether a generator, three cells square as they all are, would fit
     /// beside `end` of the piece on `cells`, its middle on one of the `lit`.
     pub(super) fn room_beside(
-        world: &World,
+        is_ground: impl Fn(Cell) -> bool,
         lit: &BTreeSet<Cell>,
         cells: &[Cell],
         end: Cell,
@@ -555,7 +568,7 @@ impl Ai {
             lit.contains(&m)
                 && (-1..=1)
                     .flat_map(|dy| (-1..=1).map(move |dx| m.offset(dx, dy)))
-                    .all(|c| !cells.contains(&c) && !world.is_ground(c))
+                    .all(|c| !cells.contains(&c) && !is_ground(c))
         })
     }
 
@@ -629,11 +642,15 @@ impl Ai {
             .map(|(k, r)| (r.cost, k.clone()))
             .collect();
         workshops.sort();
-        for (_, kind) in workshops {
+        for (cost, kind) in workshops {
+            if self.power(world) < cost {
+                break;
+            }
             let rules = world.types[&kind].clone();
+            // Whether it fits at all is much the cheapest question.
             let sites = self.sites(world, &rules, |p| {
                 let c = p.centre();
-                self.on_own_island(world, c)
+                (world.can_drop(&rules, p.cell).is_ok() && self.on_own_island(world, c))
                     .then(|| (world.under_threat(self.owner, c), Self::distance(c, home)))
             });
             for at in sites {
@@ -992,20 +1009,65 @@ mod tests {
         ai.settles = true;
         ai.every = 10;
         let scripts = test_scripts();
+        let mut in_reach = false;
         for _ in 0..12_000 {
             w.step(&scripts);
-            ai.tick(&mut w, &kit, &scripts);
+            if let Some(AiMove::Shooter { at, .. }) = ai.tick(&mut w, &kit, &scripts) {
+                in_reach |= ai.prey_near(&w, at, &kit.shooter.1);
+            }
+            if in_reach && count(&w, "hut") == 0 {
+                break;
+            }
         }
         assert_eq!(count(&w, "sunfactory"), 1, "one Workshop");
         let golems = w.units.iter().filter(|u| u.is_transport).count();
         assert_eq!(golems as u32, w.cfg.ai.transports);
         assert!(count(&w, "battery") >= 3, "a line of generators");
+        assert!(in_reach, "and guns at the end of it");
+        assert_eq!(count(&w, "hut"), 0, "that bring the enemy down");
+    }
+
+    #[test]
+    fn ground_nothing_joins_to_home_is_neither_bridged_off_nor_part_of_the_line() {
+        let (mut w, mut ai, kit) = bare_fortress();
+        ai.settles = true;
+        // An outlying generator half way to the enemy, as scenarios have them.
+        w.energy_enforced = false;
+        w.push_island(IslandMap::rect(Cell::new(30, 2), 3, 3), 1);
+        w.drop_structure_for(1, "battery", &kit.generator.1, Cell::new(32, 4))
+            .unwrap();
+        w.energy_enforced = true;
         assert!(
-            w.structures
-                .iter()
-                .any(|s| s.kind == "thrower" && ai.prey_near(&w, s.cell, &kit.shooter.1)),
-            "and guns at the end of it"
+            ai.frontier(&w).iter().all(|c| c.x >= 60),
+            "bridges start where the stream gets to"
         );
+        let scripts = test_scripts();
+        w.put_into_production(1, "battery", &kit.generator.1, &scripts)
+            .ok();
+        let mut nearest = i32::MAX;
+        for _ in 0..6_000 {
+            w.step(&scripts);
+            if let Some(AiMove::Generator { at, .. }) = ai.tick(&mut w, &kit, &scripts) {
+                nearest = nearest.min(at.x);
+            }
+        }
+        assert!(nearest < 60, "the line sets out from home all the same");
+    }
+
+    #[test]
+    fn a_window_of_useless_pieces_does_not_hold_the_bridge_up() {
+        let (mut w, mut ai, _) = bare_fortress();
+        ai.settles = true;
+        let before = ai.queue.slots.clone();
+        // Hemmed in on the side of the enemy, no piece brings it nearer.
+        w.push_island(IslandMap::rect(Cell::new(59, -20), 1, 60), 0);
+        let way = Way::new(&w, [Cell::new(40, 7)]);
+        assert!(matches!(ai.lay_aside(&mut w, &way), AiMove::Piece { .. }));
+        assert!(
+            w.bridge_owners.keys().all(|c| c.x > 59),
+            "laid out of the way"
+        );
+        assert_eq!(before.len(), ai.queue.slots.len(), "and another on offer");
     }
 
     #[test]

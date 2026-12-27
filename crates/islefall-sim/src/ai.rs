@@ -18,6 +18,9 @@ use crate::world::{DropError, World};
 use serde::{Deserialize, Serialize};
 
 mod battle;
+mod way;
+
+use way::Way;
 
 /// The types an opponent builds with, resolved by the app from the data.
 pub struct AiKit {
@@ -54,6 +57,9 @@ pub struct Ai {
     /// Builds itself up from a bare fortress: raises a Workshop, replaces
     /// its Transports and pushes its guns only as far as Energy carries.
     pub settles: bool,
+    /// Bridge moves in a row that found no piece to carry the line on.
+    #[serde(default)]
+    pub stalled: u32,
     /// The original's abilities this mission turns off with `!`.
     pub disabled: BTreeSet<String>,
     ticks: u32,
@@ -142,6 +148,7 @@ impl Ai {
             recharge_rate: 0,
             bridge_draw_rate: 1,
             settles: false,
+            stalled: 0,
             disabled: BTreeSet::new(),
             ticks: 0,
             moves: 0,
@@ -202,7 +209,12 @@ impl Ai {
         };
         // While reaching for geysers the opponent spends its moves on the
         // bridge, not on a line of shooters in the sky.
-        if !attaching && !saving {
+        // One who builds itself up does turn to an enemy it comes upon.
+        let geyser = self.target;
+        if attaching && self.settles && self.enemy_in_sight(world, &kit.shooter.1) {
+            self.target = self.enemy_target;
+        }
+        if (!attaching || self.target != geyser) && !saving {
             let m = if self.moves % self.shooter_every == 0 {
                 self.raise_air_base(world, scripts)
                     .unwrap_or_else(|| self.drop_battle_unit(world, kit, scripts))
@@ -213,6 +225,7 @@ impl Ai {
                 return Some(m);
             }
         }
+        self.target = geyser;
         if !self.allows("BUILD_BRIDGES") {
             return Some(AiMove::Nothing);
         }
@@ -252,7 +265,10 @@ impl Ai {
             self.target = self.next_round_island(world).unwrap_or(self.enemy_target);
             return false;
         }
-        let from = self.home(world).unwrap_or(self.enemy_target);
+        // The nearest by the way a bridge has to go; one it cannot get to is
+        // no reason to hold back.
+        let ends = self.frontier(world);
+        let way = Way::new(world, ends.into_iter().flat_map(Self::beside));
         let next = world
             .structures
             .iter()
@@ -261,8 +277,12 @@ impl Ai {
                     && s.stock > 0
                     && !Self::geyser_attached(world, s, self.owner)
             })
-            .min_by_key(|s| Self::distance(s.centre(), from))
-            .map(|s| s.centre());
+            .filter_map(|s| {
+                let shore = s.cells().flat_map(Self::beside);
+                Some((shore.filter_map(|c| way.steps(c)).min()?, s.centre()))
+            })
+            .min()
+            .map(|(_, c)| c);
         match next {
             Some(c) => {
                 self.target = c;
@@ -677,17 +697,58 @@ impl Ai {
                 out.push(c);
             }
         }
-        for (&c, &o) in &world.bridge_owners {
-            if o == self.owner && world.is_open_end(c) {
-                out.push(c);
-            }
-        }
+        out.extend(self.open_ends(world));
+        let supplied = self.supplied(world);
+        out.retain(|c| supplied(c));
         out
     }
 
-    /// Place the piece and rotation that brings the bridge closest to the
-    /// target. On a leash, the end it makes must leave room beside it for a
-    /// generator within Energy, to follow and carry the line on.
+    /// Whether the stream that builds things gets to a cell. A scenario may
+    /// give an opponent outlying ground that nothing joins to its home:
+    /// what is dropped off that stays a shell for good. An opponent with no
+    /// source of the stream left goes by nothing but its ground.
+    fn supplied(&self, world: &World) -> impl Fn(&Cell) -> bool + use<> {
+        let reach = world.stream_reach(self.owner);
+        move |c| reach.is_empty() || reach.contains(c)
+    }
+
+    /// The opponent's open bridge ends that the stream gets to.
+    fn open_ends(&self, world: &World) -> Vec<Cell> {
+        let supplied = self.supplied(world);
+        world
+            .bridge_owners
+            .iter()
+            .filter(|(c, o)| **o == self.owner && world.is_open_end(**c) && supplied(c))
+            .map(|(&c, _)| c)
+            .collect()
+    }
+
+    /// The sky a bridge heading for the target has to get to: round a
+    /// geyser, along an island's shore, or the nearest to a target that is
+    /// ground of another kind.
+    fn landing(&self, world: &World) -> Vec<Cell> {
+        let t = self.target;
+        if let Some(s) = world.structure_at(t).filter(|s| Self::is_geyser(world, s)) {
+            return s.cells().flat_map(Self::beside).collect();
+        }
+        if let Some(i) = world.island_at(t) {
+            return world.islands[i].cells().flat_map(Self::beside).collect();
+        }
+        (0..32)
+            .map(|r| {
+                (-r..=r)
+                    .flat_map(|dy| (-r..=r).map(move |dx| t.offset(dx, dy)))
+                    .filter(|&c| Self::distance(c, t) == r && !world.is_ground(c))
+                    .collect::<Vec<_>>()
+            })
+            .find(|ring| !ring.is_empty())
+            .unwrap_or_default()
+    }
+
+    /// Place the piece and rotation that leaves the bridge the shortest way
+    /// to the target, with an open end to carry on from. On a leash, that
+    /// end must have room beside it for a generator within Energy, to follow
+    /// and carry the line on.
     fn extend_bridge(&mut self, world: &mut World, leashed: bool) -> AiMove {
         let frontier = self.frontier(world);
         let leashed = leashed
@@ -700,19 +761,38 @@ impl Ai {
         } else {
             BTreeSet::new()
         };
-        let current = frontier
+        let way = Way::new(world, self.landing(world));
+        let is_ground = |c: Cell| way.ground.is_ground(world, c);
+        // How far the bridge has got. On a leash only an end a generator can
+        // follow to counts, or one in a corner would hold up all the others.
+        let mut current = frontier
             .iter()
-            .filter(|&&c| !leashed || lit.contains(&c))
-            .map(|&c| Self::distance(c, self.target))
+            .filter(|&&c| {
+                !leashed
+                    || world.is_bridge(c)
+                        && lit.contains(&c)
+                        && Self::room_beside(is_ground, &lit, &[], c)
+            })
+            .flat_map(|&c| Self::beside(c))
+            .filter_map(|c| way.steps(c))
             .min()
-            .unwrap_or(i32::MAX);
+            .map_or(i32::MAX, |steps| steps + 1);
         let to_geyser = world
             .structure_at(self.target)
             .is_some_and(|s| Self::is_geyser(world, s));
         // `ATTACH_TO_ENEMY_ISLAND` off: the bridge may come close, not touch.
         // Nor may one going round it, for an end that touches is a dead end.
         let circling = !to_geyser && self.target != self.enemy_target;
-        let keep_off = !self.allows("ATTACH_TO_ENEMY_ISLAND") || circling;
+        let mut keep_off = !self.allows("ATTACH_TO_ENEMY_ISLAND") || circling;
+        if !to_geyser && !circling && self.arrived(world) {
+            // An end that touches takes no gun: one who builds itself up
+            // sees to it that there is another to fight from.
+            if !leashed || self.has_firing_place(world, &lit) {
+                return AiMove::Nothing;
+            }
+            current = i32::MAX;
+            keep_off = true;
+        }
         let touches_enemy = |world: &World, cells: &[Cell]| {
             cells.iter().flat_map(|&c| Self::beside(c)).any(|n| {
                 world
@@ -723,45 +803,64 @@ impl Ai {
         };
         // The same cells come up for many pieces: remember what they are.
         // Only looked up, never walked, so the order does not matter.
-        let mut sky: HashMap<Cell, bool> = HashMap::new();
         let mut roomy: HashMap<Cell, bool> = HashMap::new();
-        let mut is_sky = |c: Cell| *sky.entry(c).or_insert_with(|| !world.is_ground(c));
         let mut tried = BTreeSet::new();
-        let anchors: Vec<Cell> = frontier
+        let anchors: Vec<(Cell, i32)> = frontier
             .iter()
             .flat_map(|&f| Self::beside(f))
-            .filter(|&a| is_sky(a) && tried.insert(a))
+            .filter(|&a| tried.insert(a))
+            .filter_map(|a| Some((a, way.steps(a)?)))
             .collect();
-        let mut best: Option<(i32, usize, Piece, Cell)> = None;
+        // By the steps left, then for a piece that arrives one that leaves
+        // an end to go on from.
+        let mut best: Option<((i32, bool), usize, Piece, Cell)> = None;
         for (slot, piece) in self.queue.slots.iter().enumerate() {
             let mut p = piece.clone();
             for _ in 0..4 {
                 let length = p.cells.len() as i32;
-                for &anchor in &anchors {
-                    // A piece brings the end no nearer than its length.
-                    let least = Self::distance(anchor, self.target) - length;
+                for &(anchor, steps) in &anchors {
+                    // A piece shortens the way by no more than its length.
+                    let least = ((steps - length).max(0), false);
+                    if least.0 >= current {
+                        continue;
+                    }
                     if best.as_ref().is_some_and(|b| least >= b.0) {
                         continue;
                     }
                     for &(ox, oy) in &p.cells {
                         let origin = anchor.offset(-ox, -oy);
                         let cells = p.cells_at(origin);
-                        let Some((score, end)) = cells
-                            .iter()
-                            .map(|&c| (Self::distance(c, self.target), c))
-                            .min()
-                        else {
+                        if cells.iter().any(|&c| is_ground(c)) {
                             continue;
+                        }
+                        let left = |c: Cell| way.steps(c).map(|steps| (steps, c));
+                        let Some(nearest) = cells.iter().filter_map(|&c| left(c)).min() else {
+                            continue;
+                        };
+                        let open = cells
+                            .iter()
+                            .filter(|&&c| {
+                                let joined = Self::beside(c)
+                                    .filter(|n| cells.contains(n) || is_ground(*n))
+                                    .count();
+                                joined == 1
+                            })
+                            .filter_map(|&c| left(c))
+                            .min();
+                        let arrives = nearest.0 == 0;
+                        let (score, end) = match open {
+                            Some((steps, end)) if !arrives => ((steps, false), end),
+                            None if !arrives => continue,
+                            open => ((0, open.is_none()), nearest.1),
                         };
                         // The cheap questions first: most sites are no
                         // better than the best so far.
-                        if best.as_ref().is_some_and(|b| score >= b.0)
-                            || !cells.iter().all(|&c| is_sky(c))
+                        if score.0 >= current
+                            || best.as_ref().is_some_and(|b| score >= b.0)
                             || leashed
-                                && !(*roomy
-                                    .entry(end)
-                                    .or_insert_with(|| Self::room_beside(world, &lit, &[], end))
-                                    && Self::room_beside(world, &lit, &cells, end))
+                                && !(*roomy.entry(end).or_insert_with(|| {
+                                    Self::room_beside(is_ground, &lit, &[], end)
+                                }) && Self::room_beside(is_ground, &lit, &cells, end))
                             || world.can_place_piece(&cells).is_err()
                             || keep_off && touches_enemy(world, &cells)
                         {
@@ -773,20 +872,73 @@ impl Ai {
                 p = p.rotated();
             }
         }
-        let Some((score, slot, piece, origin)) = best else {
+        let Some((_, slot, piece, origin)) = best else {
+            if !to_geyser && self.arrived(world) {
+                // Nothing gets nearer: leave this side of the island be.
+                if circling {
+                    self.circled.insert(self.target);
+                }
+                return AiMove::Nothing;
+            }
+            // On a leash it may be the generator that is wanting, and the
+            // Storm Power for it.
+            let broke = world
+                .types
+                .get(&self.generator.to_lowercase())
+                .is_some_and(|g| self.power(world) < g.cost);
+            self.stalled = self.stalled.saturating_add(1);
+            if leashed && (broke || self.stalled <= self.shooter_every) {
+                return AiMove::Nothing;
+            }
+            return self.lay_aside(world, &way);
+        };
+        self.stalled = 0;
+        self.lay(world, slot, &piece, origin)
+    }
+
+    /// Whether a gun could go up beside an open end within Energy and reach
+    /// something of an enemy's from there.
+    fn has_firing_place(&self, world: &World, lit: &BTreeSet<Cell>) -> bool {
+        let range = world
+            .types
+            .get(&self.shooter.to_lowercase())
+            .map_or(0, |r| r.range);
+        self.open_ends(world).iter().any(|&e| {
+            lit.contains(&e)
+                && world.structures.iter().any(|s| {
+                    world.hostile(s.owner, self.owner) && s.max_hp > 0 && s.distance_to(e) <= range
+                })
+        })
+    }
+
+    /// Get rid of a piece that is of no use, for the next one on offer: on
+    /// the opponent's own shore, as far out of the way as can be.
+    fn lay_aside(&mut self, world: &mut World, way: &Way) -> AiMove {
+        let mut shore: Vec<(i32, Cell)> = self
+            .frontier(world)
+            .into_iter()
+            .filter(|&c| world.is_land(c))
+            .flat_map(Self::beside)
+            .filter_map(|c| Some((way.steps(c)?, c)))
+            .collect();
+        shore.sort_by_key(|&(steps, c)| (std::cmp::Reverse(steps), c));
+        shore.dedup();
+        let slot = self.bridge_moves as usize % self.queue.slots.len().max(1);
+        let Some(piece) = self.queue.slots.get(slot).cloned() else {
             return AiMove::Nothing;
         };
-        if score >= current && (current <= 1 || leashed) {
-            // Already touching the target, or waiting for a generator.
-            return AiMove::Nothing;
-        }
-        if score >= current && !to_geyser && self.arrived(world) {
-            // Nothing gets nearer: leave this side of the island be.
-            if circling {
-                self.circled.insert(self.target);
+        for (_, at) in shore {
+            for &(ox, oy) in &piece.cells {
+                let origin = at.offset(-ox, -oy);
+                if world.can_place_piece(&piece.cells_at(origin)).is_ok() {
+                    return self.lay(world, slot, &piece, origin);
+                }
             }
-            return AiMove::Nothing;
         }
+        AiMove::Nothing
+    }
+
+    fn lay(&mut self, world: &mut World, slot: usize, piece: &Piece, origin: Cell) -> AiMove {
         let cells = piece.cells_at(origin);
         let harden = world.cfg.ticks(world.cfg.bridges.harden_seconds);
         let fresh =
@@ -817,6 +969,13 @@ impl Ai {
         })
     }
 
+    /// Whether the open ends nearest the enemy have something to shoot at.
+    fn enemy_in_sight(&self, world: &World, gun: &TypeRules) -> bool {
+        let mut ends = self.open_ends(world);
+        ends.sort_by_key(|&c| Self::distance(c, self.enemy_target));
+        ends.iter().take(3).any(|&e| self.prey_near(world, e, gun))
+    }
+
     /// Drop the shooter at the open end nearest the target; when every site
     /// lacks Energy, drop the generator at the nearest site that has it,
     /// so the line of batteries follows the bridge.
@@ -824,13 +983,13 @@ impl Ai {
         if let Some(m) = self.repeat_a_drop(world, kit) {
             return m;
         }
-        let mut ends: Vec<Cell> = world
-            .bridge_owners
-            .iter()
-            .filter(|(c, o)| **o == self.owner && world.is_open_end(**c))
-            .map(|(&c, _)| c)
-            .collect();
+        let mut ends = self.open_ends(world);
         ends.sort_by_key(|&c| Self::distance(c, self.target));
+        if self.settles {
+            // A bridge to a geyser may have run on ahead of the Energy.
+            let lit = self.powered_cells(world);
+            ends.sort_by_key(|c| !lit.contains(c));
+        }
         let (kind, rules) = &kit.shooter;
         // One who builds itself up spends nothing on guns with nothing to
         // shoot at: the Energy line goes forward first.
@@ -840,8 +999,13 @@ impl Ai {
                 .take(3)
                 .any(|&e| self.prey_near(world, e, rules))
         {
+            let stride = if self.stalled > 0 {
+                1
+            } else {
+                world.cfg.ai.generator_stride
+            };
             return self
-                .advance_energy(world, rules, kit, scripts)
+                .advance_energy(world, 1, stride, kit, scripts)
                 .unwrap_or(AiMove::Nothing);
         }
         let mut refused: Vec<DropError> = Vec::new();
@@ -864,7 +1028,8 @@ impl Ai {
         {
             // Chain batteries from the Temple over the island and along the
             // bridge: the site nearest the target that Energy reaches.
-            if let Some(m) = self.advance_energy(world, rules, kit, scripts) {
+            let need = rules.energy.map_or(1, |n| n.total()).max(1) as usize;
+            if let Some(m) = self.advance_energy(world, need, 0, kit, scripts) {
                 return m;
             }
             why = why.map(|w| format!("{w}; no site for a {} either", kit.generator.0));

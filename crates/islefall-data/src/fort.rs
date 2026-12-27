@@ -56,7 +56,7 @@ pub fn payload_len(code: u8) -> usize {
         0x55..=0x58 => 3,
         0x6e => 3,
         0x4f | 0x5c | 0x6f | 0x81 | 0x83 | 0x85 | 0x87 | 0x89 | 0x8c | 0x8d | 0x8e | 0x92
-        | 0x9c => 2,
+        | 0x9c | 0xa5 | 0xce => 2,
         _ => 1,
     }
 }
@@ -348,6 +348,19 @@ mod tests {
             ((16 + 4, 1), Some(1), true)
         );
         assert_eq!(f.skipped_chunks, 0);
+    }
+
+    #[test]
+    fn a_fortress_with_a_rain_balloon_and_the_thing_in_a_temple_is_read_whole() {
+        let fortress = vec![vec![
+            (0x9a, 0xce, vec![0x4c, 2]),
+            (0x8d, 0xa5, vec![3, 2]),
+            (0x8e, CODE_TEMPLE, vec![2, 2, 0]),
+        ]];
+        let f = Fort::parse(&encode(14, "Fred", &[], &[fortress])).unwrap();
+        assert_eq!(f.skipped_chunks, 0);
+        let owners: Vec<_> = f.fortresses[0].items.iter().map(Item::owner).collect();
+        assert_eq!(owners, [Some(2); 3]);
     }
 
     #[test]

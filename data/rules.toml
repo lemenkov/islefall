@@ -356,8 +356,11 @@ air_base_after_guns = 2
 home_generators = 2
 # An opponent whose map entry says `settles` builds itself up from a bare
 # fortress: a Workshop, this many Transports (a guess), and a line of
-# generators its bridge does not run ahead of.
+# generators its bridge does not run ahead of. A generator goes this many
+# cells on from the last (a guess: Energy reaches 8), or sooner when the
+# bridge can go no further without.
 transports = 2
+generator_stride = 8
 
 # The sky is generated, not drawn: `background` is the colour behind
 # everything, and each layer is a tile of fractal noise sampled on a torus
@@ -947,7 +950,7 @@ raincannon = "raincannonmissile"
 # missions' own texts (six Disc Throwers here, a Sun Barricade of four
 # posts there) and are open to correction. An empty name skips a code.
 [fort]
-codes = { "47" = "sunarcher", "48" = "sunaviary", "4b" = "windbattery", "4c" = "rainbattery", "4d" = "thunderbattery", "4e" = "sunbattery", "4f" = "thunderblocker", "55" = "sunfactory", "56" = "windfactory", "57" = "rainfactory", "58" = "thunderfactory", "5e" = "", "6f" = "sunblocker", "80" = "suncannon", "81" = "rainblocker", "83" = "thundercannon", "85" = "outpost", "87" = "thunderfence", "88" = "sunfence", "89" = "windarcher", "8c" = "windballoon", "8d" = "windaviary", "8e" = "windblocker", "8f" = "treetwo", "92" = "rainfence", "93" = "rainaviary", "94" = "thunderarcher", "9c" = "raincannon" }
+codes = { "47" = "sunarcher", "48" = "sunaviary", "4b" = "windbattery", "4c" = "rainbattery", "4d" = "thunderbattery", "4e" = "sunbattery", "4f" = "thunderblocker", "55" = "sunfactory", "56" = "windfactory", "57" = "rainfactory", "58" = "thunderfactory", "5e" = "", "6f" = "sunblocker", "80" = "suncannon", "81" = "rainblocker", "83" = "thundercannon", "85" = "outpost", "87" = "thunderfence", "88" = "sunfence", "89" = "windarcher", "8c" = "windballoon", "8d" = "windaviary", "8e" = "windblocker", "8f" = "treetwo", "92" = "rainfence", "93" = "rainaviary", "94" = "thunderarcher", "9c" = "raincannon", "a5" = "", "ce" = "rainballoon" }
 units = { "59" = "priest", "70" = "sunwalker", "8b" = "windwalker" }
 # A ground cell's byte picks the island's look.
 ground_themes = ["sun", "thunder", "wind", "rain", "sun"]
@@ -965,6 +968,9 @@ ring_margin = 28
 start_power = 2000
 ai_power = 5000
 bridge_owner = 0
+# Whether the scenarios' opponents build themselves up from what they are
+# given, as those of random maps do; without it most never place a gun.
+opponents_settle = true
 
 # Maps made up on the spot: `ISLEFALL_MAP=random` (or `random:<seed>`),
 # `ISLEFALL_PLAYERS=n`. Fortresses sit on a ring round the middle, the

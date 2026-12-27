@@ -12,6 +12,7 @@ use islefall_data::isle::Theme;
 
 use crate::config::Config;
 use crate::grid::Cell;
+use crate::ground::Ground;
 use crate::island::IslandMap;
 use crate::path::find_path_costed;
 use crate::pieces::PieceQueue;
@@ -2516,8 +2517,9 @@ impl World {
             .collect()
     }
 
-    fn stream_reach(&self, owner: u8) -> BTreeSet<Cell> {
+    pub fn stream_reach(&self, owner: u8) -> BTreeSet<Cell> {
         let mut reached = BTreeSet::new();
+        let ground = Ground::new(self, &[], 1);
         let mut frontier: Vec<Cell> = self
             .structures
             .iter()
@@ -2525,13 +2527,13 @@ impl World {
                 s.owner == owner && s.complete() && (s.is_temple || s.is_outpost || s.slots > 0)
             })
             .flat_map(|s| s.cells().collect::<Vec<_>>())
-            .filter(|&c| self.is_ground(c))
+            .filter(|&c| ground.is_ground(self, c))
             .collect();
         reached.extend(frontier.iter().copied());
         while let Some(c) = frontier.pop() {
             for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
                 let n = c.offset(dx, dy);
-                if self.is_ground(n) && reached.insert(n) {
+                if ground.is_ground(self, n) && reached.insert(n) {
                     frontier.push(n);
                 }
             }

@@ -13,6 +13,7 @@ pub mod command;
 pub mod config;
 pub mod generate;
 pub mod grid;
+mod ground;
 pub mod island;
 pub mod map;
 pub mod path;

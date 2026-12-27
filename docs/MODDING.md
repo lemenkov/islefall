@@ -157,7 +157,7 @@ a first order: `move_to = [x, y]` walks it there, `harvest = [x, y]` sets
 it harvesting the geyser on that cell. `player_production = ["sunarcher"]`
 starts the player's Workshop queue with those types (a mission's `myProd`).
 An opponent with `settles = true` builds itself up from a bare fortress
-(see `RULES.md`). It may also set `collectors`, `geyser_attachments`,
+(see `RULES.md`). Whether the campaign's do is `opponents_settle` in `[fort]`. It may also set `collectors`, `geyser_attachments`,
 `recharge_rate`, `bridge_draw_rate` and `disabled_abilities`, the map form
 of the campaign headers described in `FORT.md`. `colours = { 1 = "purple" }`
 gives seats their emblem colours by the names in `fringe.colour_frames`,

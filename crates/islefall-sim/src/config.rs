@@ -492,6 +492,9 @@ pub struct FortRules {
     /// Who owns the bridges the file lays.
     #[serde(default)]
     pub bridge_owner: u8,
+    /// Whether the scenarios' opponents build themselves up (`settles`).
+    #[serde(default)]
+    pub opponents_settle: bool,
 }
 
 impl Default for FortRules {
@@ -1663,6 +1666,10 @@ pub struct AiConfig {
     /// Generators it keeps on its own island when a base lacks Energy.
     #[serde(default)]
     pub home_generators: u32,
+    /// Steps by which a generator carries the line of one that settles on,
+    /// unless the bridge can go no further without.
+    #[serde(default)]
+    pub generator_stride: i32,
     /// Transports an opponent that settles keeps.
     #[serde(default)]
     pub transports: u32,

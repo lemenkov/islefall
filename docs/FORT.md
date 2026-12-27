@@ -48,15 +48,19 @@ Payload lengths: 3 for the Temple (0x9e: a byte with the top bit set for
 the seat the file was saved from, the player number, 0), 4 for altars
 (0x7b to 0x7d: the player number and `01 85 00`), 3 for Workshops (0x55
 to 0x58: level, player, 0), 2 for 0x4f, 0x5c, 0x6f, 0x81, 0x83, 0x85,
-0x87, 0x89, 0x8c, 0x8d, 0x8e, 0x92 and 0x9c, otherwise 1. Two files
-(`breakingthrough`, `runforit`) have one chunk that does not parse to its
-length and is skipped.
+0x87, 0x89, 0x8c, 0x8d, 0x8e, 0x92, 0x9c, 0xa5 and 0xce, otherwise 1. With
+these every chunk of the 32 files parses to its own length. 0xce occurs
+once, in `runforit`, whose enemy alone knows the Rain Balloon, and is read
+as one; 0xa5 occurs once, inside the Temple of `breakingthrough`, and is
+left out, for nothing says what it is.
 
 What the file does **not** hold: a fortress's ground shape and its place
 in the world. The original drew every fortress on the same island and put
 it where the player's seat was. Islefall seats the fortresses on a ring
 round the world table's islands (`[fort].ring_margin`), the file's own
-player at the top, and makes each an island of 3 x 3 pieces shaped round
+player at the top (the one with the marked Temple, or number 1 where none
+is: `breakingthrough` gives the player no Temple; a fortress holding
+nothing but a High Priest is a seat nobody took and is left out), and makes each an island of 3 x 3 pieces shaped round
 its buildings (`[generate]`). So the buildings stand as the designer left
 them, on ground of our own.
 
@@ -76,7 +80,9 @@ Sun's is the Residence.
 
 Where the original stacked buildings (its Temple rose from the altar,
 Capture The Priest's Workshop sits on its Temple), the map loader nudges
-a building to the nearest free cell and says so in the log.
+a building to the nearest free cell and says so in the log. The player's
+Temple in `breakingthrough` stands on a bridge in mid-sky; ours cannot, and
+is put on free ground in its owner's fortress.
 
 ## Missions and the campaign
 

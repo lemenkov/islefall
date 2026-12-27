@@ -26,8 +26,9 @@ pub use islefall_sim::Command;
 /// version 4 the opponents' memory of drops and islands circled, and geysers
 /// still to rise, version 5 the rim and bridge generators' rules (the rules
 /// travel in the snapshot), version 6 where those lie in their cells,
-/// version 7 how the opponents defend themselves.
-pub const PROTOCOL: u32 = 7;
+/// version 7 how the opponents defend themselves, version 8 whether those of
+/// the campaign build themselves up.
+pub const PROTOCOL: u32 = 8;
 /// No frame may be longer than this; a snapshot of a large world is far under it.
 pub const MAX_FRAME: usize = 16 << 20;
 

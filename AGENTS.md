@@ -171,9 +171,11 @@ Use `docs/ROADMAP.md` as the source of truth; this is only a quick orientation.
 - The computer opponent captures and sacrifices stunned priests when a
   Transport and Altar are at hand, bridges, drops shooters and generators,
   harvests, answers guns and aerial attackers at home and raises Air
-  Attack Bases (`ai/battle.rs`). It does not cast spells or upgrade, its
-  bridge goes straight for the target and can get stuck behind an island,
-  and its figures want a play-test.
+  Attack Bases (`ai/battle.rs`); its bridge finds its way round obstacles
+  (`ai/way.rs`). It does not cast spells or upgrade, its line of generators
+  often costs it all it has, and its figures want a play-test.
+- A scenario's building belongs to whoever's fortress it stands on, though
+  a few name another player as their owner (`finalconfrontation`).
 - Campaign scripting reads every header key whose meaning is known; the
   opponents' abilities are interpretations of their names and want a
   play-test. A new mission is built in place (`change_mission`): state kept

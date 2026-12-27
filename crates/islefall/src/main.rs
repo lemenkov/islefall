@@ -3645,7 +3645,14 @@ fn build_world(data: &GameData) -> (World, Vec<Ai>) {
         // rose from the altar): nudge to the nearest free cell.
         let rules = data.rules(&st.kind);
         let wanted = map::cell(st.at);
-        let reach = rules.foot_x.max(rules.foot_y).max(4);
+        // A seat cannot do without its Temple and Altar: look further for
+        // those, or one stacked at the edge of its island is lost.
+        let vital = if rules.is_temple || rules.is_altar {
+            2
+        } else {
+            1
+        };
+        let reach = vital * rules.foot_x.max(rules.foot_y).max(4);
         let mut spots: Vec<Cell> = (-reach..=reach)
             .flat_map(|dy| (-reach..=reach).map(move |dx| wanted.offset(dx, dy)))
             .collect();
