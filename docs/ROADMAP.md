@@ -80,8 +80,10 @@ In the order that changes the game most.
    `generated_ground`, `generated_rims` and `generated_bridges`; `F4`,
    `F3` and `F8` switch back to the original's art in the game; see
    `ART.md`). Step by step: each new piece stays an
-   option until it passes. Islets and explosions are made and wait for that
-   comparison (`F7`, `F6`); the construction cloud may follow.
+   option until it passes. Islets and explosions were compared and did
+   not pass (`F7`, `F6`): the explosion lacks the original's
+   spectacular cloud of fire, and the islets do not look good enough.
+   They stay off until they are redone; the construction cloud may follow.
 
 ## Open questions about the original
 
