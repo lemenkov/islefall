@@ -144,6 +144,10 @@ pub struct OpponentDef {
     /// How many Transports it keeps harvesting (`aiNCollectors`).
     #[serde(default)]
     pub collectors: Option<u32>,
+    /// Builds itself up as a player does: raises a Workshop, replaces its
+    /// Transports, and lets its bridge run no further than Energy follows.
+    #[serde(default)]
+    pub settles: bool,
     /// How many geysers it bridges to before heading for the enemy
     /// (`aiNGeyserAttachments`).
     #[serde(default)]

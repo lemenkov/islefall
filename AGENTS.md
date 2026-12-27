@@ -169,9 +169,11 @@ Use `docs/ROADMAP.md` as the source of truth; this is only a quick orientation.
   choices and re-executes the program with explicit environment variables.
   Keep the direct-launch variables and `ISLEFALL_START=0` working for scripts.
 - The computer opponent captures and sacrifices stunned priests when a
-  Transport and Altar are at hand, but is still simple: it bridges, drops
-  shooters and generators, and harvests. It does not use spells or air
-  units, upgrade, or play defensively.
+  Transport and Altar are at hand, bridges, drops shooters and generators,
+  harvests, answers guns and aerial attackers at home and raises Air
+  Attack Bases (`ai/battle.rs`). It does not cast spells or upgrade, its
+  bridge goes straight for the target and can get stuck behind an island,
+  and its figures want a play-test.
 - Campaign scripting reads every header key whose meaning is known; the
   opponents' abilities are interpretations of their names and want a
   play-test. A new mission is built in place (`change_mission`): state kept

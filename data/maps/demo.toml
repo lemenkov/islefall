@@ -315,22 +315,26 @@ at = [72, 48]
 # `target` is omitted.
 [[opponents]]
 owner = 1
+settles = true
 shooter = "windarcher"
 generator = "windbattery"
-# The Wind Generator is Knowledge 4 and the Crossbow 7: the Wind faction
-# starts with both.
-knowledge = [4, 7]
+# The Wind Generator is Knowledge 4, the Devil Maker 6 and the Crossbow 7:
+# the Wind faction starts with all three.
+knowledge = [4, 6, 7]
 
-# The Rain and Thunder players start with their Generator and shooter:
-# Rain Generator 10 and Ice Cannon 11, Thunder Generator 17 and Cannon 19.
+# The Rain and Thunder players start with their Generator and shooter, and
+# with what works in or against the air: Rain Generator 10, Ice Cannon 11
+# and Man o'War Pool 12; Thunder Generator 17, Cannon 19 and Vander Tower 21.
 [[opponents]]
 owner = 2
+settles = true
 shooter = "raincannon"
 generator = "rainbattery"
-knowledge = [10, 11]
+knowledge = [10, 11, 12]
 
 [[opponents]]
 owner = 3
+settles = true
 shooter = "thundercannon"
 generator = "thunderbattery"
-knowledge = [17, 19]
+knowledge = [17, 19, 21]

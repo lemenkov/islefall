@@ -323,6 +323,7 @@ pub fn fort_to_map(
                 move_seconds,
                 enemy,
                 collectors: count("collectors"),
+                settles: false,
                 geyser_attachments: count("geyserattachments"),
                 recharge_rate: count("moneyrechargerate"),
                 bridge_draw_rate: count("bridgedrawrate").map(|r| r.max(1)),

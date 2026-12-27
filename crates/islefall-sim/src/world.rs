@@ -3003,6 +3003,23 @@ impl World {
         true
     }
 
+    /// Every cell a walker at `from` can get to, its own included. Diagonal
+    /// steps may not cut corners, so they lead nowhere straight ones do not.
+    pub fn reachable(&self, from: Cell) -> BTreeSet<Cell> {
+        let mut seen = BTreeSet::from([from]);
+        let mut open = vec![from];
+        while let Some(c) = open.pop() {
+            for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
+                let n = c.offset(dx, dy);
+                if !seen.contains(&n) && self.walk_cost(n).is_some() {
+                    seen.insert(n);
+                    open.push(n);
+                }
+            }
+        }
+        seen
+    }
+
     /// Path a unit to the nearest reachable cell next to a structure.
     fn walk_to_adjacent(&mut self, unit: usize, structure: usize) -> bool {
         let Some(from) = self.units.get(unit).map(|u| u.cell()) else {
@@ -3636,6 +3653,21 @@ mod tests {
         assert_eq!(w.units[0].cell(), Cell::new(7, 3));
         assert!(!w.units[0].is_moving());
         assert_eq!(w.tick, 400);
+    }
+
+    #[test]
+    fn what_is_reachable_is_what_a_walker_finds_a_way_to() {
+        let mut w = world();
+        w.push_island(IslandMap::rect(Cell::new(20, 0), 3, 3), 0);
+        w.structures
+            .push(Structure::new("wall", Cell::new(4, 3), 1, 3, Walk::Blocked));
+        let reach = w.reachable(w.units[0].cell());
+        for y in -1..5 {
+            for x in -1..24 {
+                let c = Cell::new(x, y);
+                assert_eq!(w.order_move(0, c), reach.contains(&c), "{c:?}");
+            }
+        }
     }
 
     #[test]

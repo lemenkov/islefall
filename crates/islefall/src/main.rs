@@ -3799,6 +3799,7 @@ fn build_world(data: &GameData) -> (World, Vec<Ai>) {
         if let Some(r) = op.bridge_draw_rate {
             ai.bridge_draw_rate = r.max(1);
         }
+        ai.settles = op.settles;
         ai.disabled = op.disabled_abilities.clone();
         for &bit in &op.knowledge {
             w.grant_tech(op.owner, bit);
@@ -4049,6 +4050,18 @@ fn sim_step(
             }
             Some(AiMove::Generator { kind, at }) => {
                 info!("opponent {} drops a {kind} for Energy at {at:?}", ai.owner)
+            }
+            Some(AiMove::Defender { kind, at }) => {
+                info!(
+                    "opponent {} defends itself with a {kind} at {at:?}",
+                    ai.owner
+                )
+            }
+            Some(AiMove::Settle { kind, at }) => {
+                info!("opponent {} gets itself a {kind} at {at:?}", ai.owner)
+            }
+            Some(AiMove::AirBase { kind, at }) => {
+                info!("opponent {} raises a {kind} at {at:?}", ai.owner)
             }
             Some(AiMove::Capture { unit, priest }) => info!(
                 "opponent {} sends unit {unit} for priest {priest}",

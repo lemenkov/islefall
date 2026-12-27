@@ -529,11 +529,36 @@ harvesting, keeps its shooter and generator in production at any Workshop
 it owns, and either drops a shooter at the open end nearest its target
 (every `shooter_every`th move), drops a generator at the nearest site with
 Energy when every shooter site lacked it, or lays the bridge piece from its
-own queue that brings it closest to its target. An opponent without a
+own queue that brings it closest to its target, from its island, a bridge
+end or an islet one of its units stands on. An opponent without a
 Workshop does no production; without a Transport it cannot take a priest,
 and can only bridge and harvest. A map may give an opponent its own
 `shooter` and `generator`, so a Wind opponent drops Crossbows and Wind
 Generators.
+
+It looks after its own first (`ai.defend`). Against an enemy gun that
+reaches anything on its island and that none of its guns reaches, it drops
+one that does; where an enemy Air Attack Base's attacker can hunt among its
+structures and nothing of its own shoots upwards, it drops something that
+does. It picks from every type it has the Knowledge of, its own shooter
+first and then the cheapest, and rather a site no enemy gun reaches. If it
+cannot pay yet, it drops no other gun until it can. An idle High Priest
+standing in reach of an enemy gun walks to the nearest spot at home out of
+it. With `ai.air_base_after_guns` armed structures standing it raises Air
+Attack Bases it has the Knowledge of, up to `ai.air_bases`, and first a
+generator at home (up to `ai.home_generators`) if they lack Energy. A type
+that is not in production borrows a Workshop's slot for the drop, as you
+would swap what the Production window offers. When the original's opponents
+did any of this is not known.
+
+An opponent whose map entry says `settles` (those of random maps and of
+`demo`) builds itself up from a bare fortress. It raises a Workshop able to
+make its shooter, keeps `ai.transports` Transports, lays its bridge only
+where a generator can follow within Energy, moves the line of generators
+forward along it, and drops shooters once there is an enemy structure or
+bridge within twice their range. On random maps it first bridges to
+`generate.opponent_geysers` geysers. Campaign opponents keep what the
+scenario gave them; only Transports are replaced, up to `aiNCollectors`.
 
 A campaign mission adjusts these habits through its header. `aiNCollectors`
 caps how many Transports harvest at once and `aiNGeyserAttachments` sends the

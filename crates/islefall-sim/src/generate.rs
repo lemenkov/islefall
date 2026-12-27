@@ -256,6 +256,8 @@ pub fn skirmish(
         } else {
             map.opponents.push(OpponentDef {
                 owner: k as u8,
+                settles: true,
+                geyser_attachments: Some(g.opponent_geysers),
                 ..OpponentDef::default()
             });
         }

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A simple opponent: grows bridges from its own ground towards a target,
-//! drops shooters at its bridge ends, and takes a stunned enemy priest to
-//! its Altar. Deterministic: it only looks at the world and its own piece
+//! drops shooters at its bridge ends, answers what threatens its island,
+//! raises Air Attack Bases, and takes a stunned enemy priest to its Altar. Deterministic: it only looks at the world and its own piece
 //! queue.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::config::Config;
 use crate::grid::Cell;
@@ -16,6 +16,8 @@ use crate::script::Scripts;
 use crate::unit::Task;
 use crate::world::{DropError, World};
 use serde::{Deserialize, Serialize};
+
+mod battle;
 
 /// The types an opponent builds with, resolved by the app from the data.
 pub struct AiKit {
@@ -49,6 +51,9 @@ pub struct Ai {
     pub recharge_rate: u32,
     /// One bridge piece every this many moves (`aiNBridgeDrawRate`).
     pub bridge_draw_rate: u32,
+    /// Builds itself up from a bare fortress: raises a Workshop, replaces
+    /// its Transports and pushes its guns only as far as Energy carries.
+    pub settles: bool,
     /// The original's abilities this mission turns off with `!`.
     pub disabled: BTreeSet<String>,
     ticks: u32,
@@ -76,6 +81,20 @@ pub enum AiMove {
     },
     /// A generator dropped so that a later shooter has Energy.
     Generator {
+        kind: String,
+        at: Cell,
+    },
+    /// A gun, or something that shoots upwards, against a threat to home.
+    Defender {
+        kind: String,
+        at: Cell,
+    },
+    AirBase {
+        kind: String,
+        at: Cell,
+    },
+    /// A Workshop raised or a Transport made, to build the seat up.
+    Settle {
         kind: String,
         at: Cell,
     },
@@ -122,6 +141,7 @@ impl Ai {
             geyser_attachments: 0,
             recharge_rate: 0,
             bridge_draw_rate: 1,
+            settles: false,
             disabled: BTreeSet::new(),
             ticks: 0,
             moves: 0,
@@ -171,11 +191,21 @@ impl Ai {
             self.send_idle_transports_harvesting(world);
         }
         self.keep_in_production(world, kit, scripts);
+        self.take_priest_to_safety(world);
+        if let Some(m) = self.settle(world, scripts) {
+            return Some(m);
+        }
+        let saving = match self.defend(world, scripts) {
+            battle::Defence::Done(m) => return Some(m),
+            battle::Defence::Saving => true,
+            battle::Defence::Quiet => false,
+        };
         // While reaching for geysers the opponent spends its moves on the
         // bridge, not on a line of shooters in the sky.
-        if !attaching {
+        if !attaching && !saving {
             let m = if self.moves % self.shooter_every == 0 {
-                self.drop_battle_unit(world, kit)
+                self.raise_air_base(world, scripts)
+                    .unwrap_or_else(|| self.drop_battle_unit(world, kit, scripts))
             } else {
                 AiMove::Nothing
             };
@@ -190,7 +220,8 @@ impl Ai {
         if self.bridge_moves % self.bridge_draw_rate.max(1) != 0 {
             return Some(AiMove::Nothing);
         }
-        Some(self.extend_bridge(world))
+        let leashed = self.settles && !attaching;
+        Some(self.extend_bridge(world, leashed))
     }
 
     /// The mission's `aiMoneyRechargeRate`: so much Storm Power a minute,
@@ -594,7 +625,22 @@ impl Ai {
                 break;
             }
             let at = world.units[u].cell();
-            let mut geysers = safe.clone();
+            // A search for a way to a geyser nobody can walk to visits every
+            // cell there is, so leave those out first.
+            let on_foot = !world.units[u].is_air;
+            let reach = if on_foot && !safe.is_empty() {
+                world.reachable(at)
+            } else {
+                BTreeSet::new()
+            };
+            let mut geysers: Vec<usize> = safe
+                .iter()
+                .copied()
+                .filter(|&g| {
+                    let mut sides = world.structures[g].adjacent_cells().into_iter();
+                    !on_foot || sides.any(|c| reach.contains(&c))
+                })
+                .collect();
             geysers.sort_by_key(|&i| Self::distance(world.structures[i].cell, at));
             for g in geysers {
                 if world.order_harvest(u, g) {
@@ -609,7 +655,8 @@ impl Ai {
         (a.x - b.x).abs() + (a.y - b.y).abs()
     }
 
-    /// Cells of the opponent's ground that border the sky: island rims and open ends.
+    /// Cells of the opponent's ground that border the sky: island rims, the
+    /// islets its units stand on, and open ends.
     fn frontier(&self, world: &World) -> Vec<Cell> {
         let mut out = Vec::new();
         for (i, island) in world.islands.iter().enumerate() {
@@ -625,6 +672,11 @@ impl Ai {
                 }
             }
         }
+        for (&c, &o) in &world.platform_owners {
+            if o == self.owner && Self::beside(c).any(|n| !world.is_ground(n)) {
+                out.push(c);
+            }
+        }
         for (&c, &o) in &world.bridge_owners {
             if o == self.owner && world.is_open_end(c) {
                 out.push(c);
@@ -633,11 +685,24 @@ impl Ai {
         out
     }
 
-    /// Place the piece and rotation that brings the bridge closest to the target.
-    fn extend_bridge(&mut self, world: &mut World) -> AiMove {
+    /// Place the piece and rotation that brings the bridge closest to the
+    /// target. On a leash, the end it makes must leave room beside it for a
+    /// generator within Energy, to follow and carry the line on.
+    fn extend_bridge(&mut self, world: &mut World, leashed: bool) -> AiMove {
         let frontier = self.frontier(world);
+        let leashed = leashed
+            && world
+                .structures
+                .iter()
+                .any(|s| s.owner == self.owner && s.produces.is_some());
+        let lit = if leashed {
+            self.powered_cells(world)
+        } else {
+            BTreeSet::new()
+        };
         let current = frontier
             .iter()
+            .filter(|&&c| !leashed || lit.contains(&c))
             .map(|&c| Self::distance(c, self.target))
             .min()
             .unwrap_or(i32::MAX);
@@ -656,30 +721,53 @@ impl Ai {
                     .is_some_and(|o| world.hostile(o, self.owner))
             })
         };
+        // The same cells come up for many pieces: remember what they are.
+        // Only looked up, never walked, so the order does not matter.
+        let mut sky: HashMap<Cell, bool> = HashMap::new();
+        let mut roomy: HashMap<Cell, bool> = HashMap::new();
+        let mut is_sky = |c: Cell| *sky.entry(c).or_insert_with(|| !world.is_ground(c));
+        let mut tried = BTreeSet::new();
+        let anchors: Vec<Cell> = frontier
+            .iter()
+            .flat_map(|&f| Self::beside(f))
+            .filter(|&a| is_sky(a) && tried.insert(a))
+            .collect();
         let mut best: Option<(i32, usize, Piece, Cell)> = None;
         for (slot, piece) in self.queue.slots.iter().enumerate() {
             let mut p = piece.clone();
             for _ in 0..4 {
-                for &f in &frontier {
-                    for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
-                        let anchor = f.offset(dx, dy);
-                        for &(ox, oy) in &p.cells {
-                            let origin = anchor.offset(-ox, -oy);
-                            let cells = p.cells_at(origin);
-                            if world.can_place_piece(&cells).is_err()
-                                || keep_off && touches_enemy(world, &cells)
-                            {
-                                continue;
-                            }
-                            let score = cells
-                                .iter()
-                                .map(|&c| Self::distance(c, self.target))
-                                .min()
-                                .unwrap_or(i32::MAX);
-                            if best.as_ref().is_none_or(|b| score < b.0) {
-                                best = Some((score, slot, p.clone(), origin));
-                            }
+                let length = p.cells.len() as i32;
+                for &anchor in &anchors {
+                    // A piece brings the end no nearer than its length.
+                    let least = Self::distance(anchor, self.target) - length;
+                    if best.as_ref().is_some_and(|b| least >= b.0) {
+                        continue;
+                    }
+                    for &(ox, oy) in &p.cells {
+                        let origin = anchor.offset(-ox, -oy);
+                        let cells = p.cells_at(origin);
+                        let Some((score, end)) = cells
+                            .iter()
+                            .map(|&c| (Self::distance(c, self.target), c))
+                            .min()
+                        else {
+                            continue;
+                        };
+                        // The cheap questions first: most sites are no
+                        // better than the best so far.
+                        if best.as_ref().is_some_and(|b| score >= b.0)
+                            || !cells.iter().all(|&c| is_sky(c))
+                            || leashed
+                                && !(*roomy
+                                    .entry(end)
+                                    .or_insert_with(|| Self::room_beside(world, &lit, &[], end))
+                                    && Self::room_beside(world, &lit, &cells, end))
+                            || world.can_place_piece(&cells).is_err()
+                            || keep_off && touches_enemy(world, &cells)
+                        {
+                            continue;
                         }
+                        best = Some((score, slot, p.clone(), origin));
                     }
                 }
                 p = p.rotated();
@@ -688,8 +776,9 @@ impl Ai {
         let Some((score, slot, piece, origin)) = best else {
             return AiMove::Nothing;
         };
-        if score >= current && current <= 1 {
-            return AiMove::Nothing; // already touching the target
+        if score >= current && (current <= 1 || leashed) {
+            // Already touching the target, or waiting for a generator.
+            return AiMove::Nothing;
         }
         if score >= current && !to_geyser && self.arrived(world) {
             // Nothing gets nearer: leave this side of the island be.
@@ -731,7 +820,7 @@ impl Ai {
     /// Drop the shooter at the open end nearest the target; when every site
     /// lacks Energy, drop the generator at the nearest site that has it,
     /// so the line of batteries follows the bridge.
-    fn drop_battle_unit(&mut self, world: &mut World, kit: &AiKit) -> AiMove {
+    fn drop_battle_unit(&mut self, world: &mut World, kit: &AiKit, scripts: &Scripts) -> AiMove {
         if let Some(m) = self.repeat_a_drop(world, kit) {
             return m;
         }
@@ -743,6 +832,18 @@ impl Ai {
             .collect();
         ends.sort_by_key(|&c| Self::distance(c, self.target));
         let (kind, rules) = &kit.shooter;
+        // One who builds itself up spends nothing on guns with nothing to
+        // shoot at: the Energy line goes forward first.
+        if self.settles
+            && !ends
+                .iter()
+                .take(3)
+                .any(|&e| self.prey_near(world, e, rules))
+        {
+            return self
+                .advance_energy(world, rules, kit, scripts)
+                .unwrap_or(AiMove::Nothing);
+        }
         let mut refused: Vec<DropError> = Vec::new();
         for end in ends.iter().take(3) {
             match self.drop_near(world, *end, kind, rules) {
@@ -761,29 +862,12 @@ impl Ai {
             .iter()
             .any(|e| matches!(e, DropError::NotEnoughEnergy { .. }))
         {
-            // Chain batteries from the island's edge along the bridge: the
-            // site nearest the target that Energy already reaches.
-            let (kind, rules) = &kit.generator;
-            let mut anchors = self.frontier(world);
-            anchors.sort_by_key(|&c| Self::distance(c, self.target));
-            let mut generator_why: Option<DropError> = None;
-            for anchor in anchors {
-                match self.drop_near(world, anchor, kind, rules) {
-                    Ok(at) => {
-                        return AiMove::Generator {
-                            kind: kind.clone(),
-                            at,
-                        };
-                    }
-                    Err(e) => generator_why = generator_why.or(e),
-                }
+            // Chain batteries from the Temple over the island and along the
+            // bridge: the site nearest the target that Energy reaches.
+            if let Some(m) = self.advance_energy(world, rules, kit, scripts) {
+                return m;
             }
-            if let Some(e) = generator_why {
-                why = Some(format!(
-                    "{}; no site for a {kind} either: {e}",
-                    why.unwrap_or_default()
-                ));
-            }
+            why = why.map(|w| format!("{w}; no site for a {} either", kit.generator.0));
         }
         match why {
             Some(why) => AiMove::Refused {

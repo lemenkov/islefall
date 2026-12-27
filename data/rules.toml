@@ -343,6 +343,21 @@ repeat_drops = 3
 # Once its bridge touches the enemy's island the opponent bridges round it,
 # this many cells off its shore (guess).
 encircle_margin = 3
+# Whether an opponent answers: a gun against every enemy gun that reaches
+# its island, something that shoots upwards where enemy aerial attackers
+# hunt, and its High Priest out of the line of fire.
+defend = true
+# It raises Air Attack Bases it has the Knowledge of until it has this many
+# (the map's own included; 0: never), once `air_base_after_guns` armed
+# structures stand, and puts up to `home_generators` generators on its own
+# island when a base lacks Energy there (guesses).
+air_bases = 2
+air_base_after_guns = 2
+home_generators = 2
+# An opponent whose map entry says `settles` builds itself up from a bare
+# fortress: a Workshop, this many Transports (a guess), and a line of
+# generators its bridge does not run ahead of.
+transports = 2
 
 # The sky is generated, not drawn: `background` is the colour behind
 # everything, and each layer is a tile of fractal noise sampled on a torus
@@ -967,3 +982,5 @@ islets = 3
 islet = [12, 9]
 themes = ["sun", "wind", "rain", "thunder"]
 start_power = 2000
+# Geysers an opponent bridges to before it heads for the enemy.
+opponent_geysers = 1

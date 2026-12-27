@@ -536,6 +536,9 @@ pub struct Generate {
     pub themes: Vec<String>,
     #[serde(default = "default_start_power")]
     pub start_power: i32,
+    /// Geysers an opponent bridges to before it heads for the enemy.
+    #[serde(default)]
+    pub opponent_geysers: u32,
 }
 
 impl Default for Generate {
@@ -1647,6 +1650,22 @@ pub struct AiConfig {
     /// How far off an enemy's island a bridge round it keeps, in cells.
     #[serde(default = "default_encircle_margin")]
     pub encircle_margin: i32,
+    /// Whether opponents answer guns that reach their island and aerial
+    /// attackers, and take their priest out of the line of fire.
+    #[serde(default)]
+    pub defend: bool,
+    /// Air Attack Bases an opponent brings itself up to, and the armed
+    /// structures it wants standing before it raises one.
+    #[serde(default)]
+    pub air_bases: u32,
+    #[serde(default)]
+    pub air_base_after_guns: u32,
+    /// Generators it keeps on its own island when a base lacks Energy.
+    #[serde(default)]
+    pub home_generators: u32,
+    /// Transports an opponent that settles keeps.
+    #[serde(default)]
+    pub transports: u32,
 }
 
 fn default_recharge_per_rate() -> u32 {
