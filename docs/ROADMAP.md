@@ -28,7 +28,8 @@ Attack Bases and build up from a bare fortress, with the mission's own limits on
 geyser attachments, Storm Power recharge, bridge pace and abilities.
 
 **Game.** A start screen chooses the NetStorm and data folders and the
-campaign, local map or online game, checking them before play. Bevy renders
+campaign, a map from a list of all there are, or an online game, checking
+them before play. Bevy renders
 the original's art with its undersides, turrets, projectiles, effects,
 the priests' shields, floats and chants, the Nimbians about the Temples,
 sounds and sky; the sidebar follows the original's Production window; the

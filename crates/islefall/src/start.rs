@@ -10,15 +10,18 @@
 //! paths and options and re-executes the program with the equivalent
 //! environment variables. `ISLEFALL_START=0` skips the screen for scripts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::ecs::hierarchy::ChildSpawnerCommands;
 use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
+use bevy::ui::FocusPolicy;
 
 use islefall_data::Installation;
 use islefall_data::campaign::Difficulty;
+use islefall_data::mission::Mission;
 use islefall_sim::{Config, Scripts};
 
 const BG: Color = Color::srgb(0.035, 0.045, 0.085);
@@ -100,8 +103,17 @@ struct StatusText;
 #[derive(Component)]
 struct LibraryText;
 
+/// The list that drops down from the Map field.
 #[derive(Component)]
-struct MapButtons;
+struct MapList;
+
+/// Whether that list is open.
+#[derive(Resource, Default)]
+struct MapListOpen(bool);
+
+/// Height of a line of the map list, and of the most of it shown.
+const MAP_ROW: f32 = 26.0;
+const MAP_LIST: f32 = 260.0;
 
 /// What a click on the screen does.
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -109,6 +121,8 @@ enum StartAction {
     Mode(StartMode),
     Difficulty(Difficulty),
     Map(String),
+    /// Open the list of maps, or close it.
+    MapList,
     Scan,
     Start,
     Quit,
@@ -162,7 +176,19 @@ impl Default for Options {
             .ok()
             .and_then(|d| Difficulty::parse(&d))
             .unwrap_or_default();
-        Options { install, data, map, players, name, server, mode, difficulty, message: "Set the folders, choose how to play, then press Start; Scan lists maps first. Tab moves between fields.".into() }
+        Options {
+            install,
+            data,
+            map,
+            players,
+            name,
+            server,
+            mode,
+            difficulty,
+            message:
+                "Set the folders, choose how to play, then press Start. Tab moves between fields."
+                    .into(),
+        }
     }
 }
 
@@ -239,9 +265,101 @@ struct Library {
     scanned: bool,
     key: Option<ScanKey>,
     local_maps: Vec<String>,
-    forts: BTreeSet<String>,
+    /// The archive's scenarios and the titles their missions give them.
+    forts: BTreeMap<String, String>,
     campaign_missions: usize,
     summary: String,
+}
+
+impl Library {
+    /// The map list: a heading, or the name a map goes by and its label.
+    fn map_rows(&self) -> Vec<MapRow> {
+        let mut rows = vec![MapRow::Heading("Islefall's maps")];
+        rows.extend(self.local_maps.iter().map(|m| MapRow::Map {
+            name: m.clone(),
+            label: m.clone(),
+        }));
+        rows.push(MapRow::Map {
+            name: "random".into(),
+            label: "Random (random:7 brings map number 7 back)".into(),
+        });
+        if !self.forts.is_empty() {
+            rows.push(MapRow::Heading("The original's scenarios"));
+        }
+        let mut forts: Vec<_> = self.forts.iter().collect();
+        forts.sort_by_key(|(stem, title)| (title.is_empty(), title.to_lowercase(), *stem));
+        rows.extend(forts.into_iter().map(|(stem, title)| MapRow::Map {
+            name: stem.clone(),
+            label: if title.is_empty() {
+                stem.clone()
+            } else {
+                format!("{title}  ({stem})")
+            },
+        }));
+        rows
+    }
+
+    /// The map `step` places on from `current` in the list, round and round.
+    fn map_after(&self, current: &str, step: isize) -> Option<String> {
+        let names: Vec<String> = self
+            .map_rows()
+            .into_iter()
+            .filter_map(|r| match r {
+                MapRow::Map { name, .. } => Some(name),
+                MapRow::Heading(_) => None,
+            })
+            .collect();
+        let next = match names.iter().position(|n| n.eq_ignore_ascii_case(current)) {
+            Some(at) => (at as isize + step).rem_euclid(names.len() as isize) as usize,
+            None => 0,
+        };
+        names.get(next).cloned()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MapRow {
+    Heading(&'static str),
+    Map { name: String, label: String },
+}
+
+/// Each scenario of the archive with the title of the mission that plays on
+/// it: the text whose header loads it, else the one sharing its name.
+fn scenarios(archive: &islefall_data::tarc::Archive) -> BTreeMap<String, String> {
+    let stems = |extension: &str| -> Vec<(usize, String)> {
+        archive
+            .entries()
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.extension().eq_ignore_ascii_case(extension))
+            .map(|(i, e)| {
+                let base = e.basename().to_ascii_lowercase();
+                let end = format!(".{extension}");
+                (i, base.strip_suffix(&end).unwrap_or(&base).to_string())
+            })
+            .collect()
+    };
+    let (mut loaded, mut named) = (BTreeMap::new(), BTreeMap::new());
+    for (i, stem) in stems("english") {
+        let mission = Mission::parse(&archive.read_text(i));
+        let Some(title) = mission.get("title") else {
+            continue;
+        };
+        if let Some(fort) = mission.get("loadfort") {
+            loaded
+                .entry(fort.to_ascii_lowercase())
+                .or_insert_with(|| title.to_string());
+        }
+        named.insert(stem, title.to_string());
+    }
+    stems("fort")
+        .into_iter()
+        .map(|(_, stem)| {
+            let title = loaded.get(&stem).or_else(|| named.get(&stem));
+            let title = title.cloned().unwrap_or_default();
+            (stem, title)
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -385,13 +503,7 @@ fn scan(options: &Options) -> Result<Library, String> {
         ));
     }
     let local_maps = local_maps(&data_dir);
-    let forts: BTreeSet<String> = install
-        .archive
-        .entries()
-        .iter()
-        .filter(|e| e.extension().eq_ignore_ascii_case("fort"))
-        .map(|e| e.basename().to_ascii_lowercase())
-        .collect();
+    let forts = scenarios(&install.archive);
     let chapters = islefall_data::campaign::chapters(&install.archive, options.difficulty);
     let campaign_missions: usize = chapters.iter().map(|c| c.missions.len()).sum();
     let first_mission = chapters
@@ -476,7 +588,7 @@ fn validate_after_scan(options: &Options, library: &Library) -> Result<(), Strin
         .or_else(|| typed.strip_suffix(".fort"))
         .unwrap_or(&typed);
     if map.is_empty() {
-        return Err("Choose a map (demo, range, random, or a scenario name)".into());
+        return Err("Choose a map from the list".into());
     }
     let random = map == "random" || map.starts_with("random:");
     if !random {
@@ -484,7 +596,7 @@ fn validate_after_scan(options: &Options, library: &Library) -> Result<(), Strin
             .local_maps
             .iter()
             .any(|m| m.eq_ignore_ascii_case(map));
-        let scenario = library.forts.contains(map);
+        let scenario = library.forts.contains_key(map);
         if !local && !scenario {
             return Err(format!(
                 "Map \"{}\" is neither in {}/maps nor a scenario in the archive",
@@ -560,7 +672,8 @@ pub fn run() {
     .init_resource::<Options>()
     .init_resource::<FocusedField>()
     .init_resource::<Library>()
-    .add_systems(Startup, (spawn_screen, super::window_icon))
+    .init_resource::<MapListOpen>()
+    .add_systems(Startup, (spawn_screen, first_scan, super::window_icon))
     .add_systems(
         Update,
         (
@@ -572,7 +685,16 @@ pub fn run() {
             refresh_fields,
             refresh_status,
             refresh_library_text,
-            refresh_map_buttons,
+            (
+                close_map_list,
+                fill_map_list,
+                show_map_list,
+                scroll_map_list,
+            )
+                .chain()
+                .after(actions)
+                .after(focus_fields)
+                .after(type_fields),
             super::window_icon,
             super::quit_keys,
         ),
@@ -630,7 +752,7 @@ fn spawn_screen(mut commands: Commands, options: Res<Options>) {
                         spawn_action(row, mode.label(), StartAction::Mode(mode));
                     }
                 });
-                spawn_field(panel, FieldKind::Map);
+                spawn_map_field(panel);
                 panel.spawn((Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: px(8), flex_wrap: FlexWrap::Wrap, ..default() },)).with_children(|row| {
                     row.spawn((Text::new("Difficulty"), TextFont { font_size: 14.0.into(), ..default() }, TextColor(MUTED)));
                     for (difficulty, label) in [(Difficulty::Easy, "Easy"), (Difficulty::Normal, "Normal"), (Difficulty::Hard, "Hard")] {
@@ -641,10 +763,6 @@ fn spawn_screen(mut commands: Commands, options: Res<Options>) {
                 });
                 spawn_field(panel, FieldKind::Name);
                 spawn_field(panel, FieldKind::Server);
-                panel.spawn((Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: px(8), flex_wrap: FlexWrap::Wrap, min_height: px(30), ..default() },)).with_children(|row| {
-                    row.spawn((Text::new("Maps"), TextFont { font_size: 14.0.into(), ..default() }, TextColor(MUTED)));
-                    row.spawn((Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: px(6), flex_wrap: FlexWrap::Wrap, ..default() }, MapButtons));
-                });
                 panel.spawn((Node { height: px(2), ..default() },));
                 panel.spawn((Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: px(12), ..default() },)).with_children(|row| {
                     spawn_action(row, "Start", StartAction::Start);
@@ -683,6 +801,61 @@ fn spawn_field(parent: &mut ChildSpawnerCommands, kind: FieldKind) {
                 },
             ));
             spawn_field_box(row, kind, true);
+        });
+}
+
+/// The Map field: typed in like the others, with the list of maps under it.
+fn spawn_map_field(parent: &mut ChildSpawnerCommands) {
+    parent
+        .spawn((Node {
+            width: percent(100),
+            align_items: AlignItems::Center,
+            column_gap: px(10),
+            ..default()
+        },))
+        .with_children(|row| {
+            row.spawn((
+                Text::new(FieldKind::Map.label()),
+                TextFont {
+                    font_size: 15.0.into(),
+                    ..default()
+                },
+                TextColor(MUTED),
+                Node {
+                    width: px(145),
+                    ..default()
+                },
+            ));
+            row.spawn((Node {
+                flex_grow: 1.0,
+                column_gap: px(6),
+                ..default()
+            },))
+                .with_children(|holder| {
+                    spawn_field_box(holder, FieldKind::Map, true);
+                    spawn_action(holder, "Choose", StartAction::MapList);
+                    holder.spawn((
+                        MapList,
+                        Interaction::default(),
+                        FocusPolicy::Block,
+                        GlobalZIndex(10),
+                        ScrollPosition::default(),
+                        Node {
+                            display: Display::None,
+                            position_type: PositionType::Absolute,
+                            top: px(30),
+                            left: px(0),
+                            width: percent(100),
+                            max_height: px(MAP_LIST),
+                            flex_direction: FlexDirection::Column,
+                            overflow: Overflow::scroll_y(),
+                            border: UiRect::all(px(1)),
+                            ..default()
+                        },
+                        BackgroundColor(PANEL.with_alpha(1.0)),
+                        BorderColor::all(GOLD),
+                    ));
+                });
         });
 }
 
@@ -728,6 +901,7 @@ fn spawn_action(parent: &mut ChildSpawnerCommands, label: &str, action: StartAct
             action,
             Node {
                 height: px(28),
+                flex_shrink: 0.0,
                 padding: UiRect::axes(px(10), px(3)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
@@ -752,10 +926,17 @@ fn spawn_action(parent: &mut ChildSpawnerCommands, label: &str, action: StartAct
 fn focus_fields(
     fields: Query<(&Interaction, &StartField), Changed<Interaction>>,
     mut focus: ResMut<FocusedField>,
+    options: Res<Options>,
+    mut library: ResMut<Library>,
+    mut open: ResMut<MapListOpen>,
 ) {
     for (interaction, field) in &fields {
         if *interaction == Interaction::Pressed {
             focus.0 = Some(field.0);
+            if field.0 == FieldKind::Map {
+                rescan(&options, &mut library);
+                open.0 = true;
+            }
         }
     }
 }
@@ -766,6 +947,7 @@ fn type_fields(
     mut focus: ResMut<FocusedField>,
     mut options: ResMut<Options>,
     mut library: ResMut<Library>,
+    mut open: ResMut<MapListOpen>,
 ) {
     let shift = key_state.pressed(KeyCode::ShiftLeft) || key_state.pressed(KeyCode::ShiftRight);
     for event in keys.read() {
@@ -773,7 +955,25 @@ fn type_fields(
             continue;
         }
         match &event.logical_key {
+            Key::ArrowDown | Key::ArrowUp if focus.0 == Some(FieldKind::Map) => {
+                let step = if event.logical_key == Key::ArrowDown {
+                    1
+                } else {
+                    -1
+                };
+                rescan(&options, &mut library);
+                if let Some(map) = library.map_after(&options.map, step) {
+                    options.map = map;
+                    open.0 = true;
+                }
+                continue;
+            }
+            Key::Enter | Key::Escape if open.0 => {
+                open.0 = false;
+                continue;
+            }
             Key::Tab => {
+                open.0 = false;
                 focus.0 = Some(next_field(focus.0, shift));
                 continue;
             }
@@ -830,6 +1030,7 @@ fn actions(
     mut options: ResMut<Options>,
     mut library: ResMut<Library>,
     mut focus: ResMut<FocusedField>,
+    mut open: ResMut<MapListOpen>,
     clicks: Query<(&Interaction, &StartAction), Changed<Interaction>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -844,20 +1045,21 @@ fn actions(
             }
             StartAction::Difficulty(difficulty) => {
                 options.difficulty = *difficulty;
-                if library.scanned
-                    && library
-                        .key
-                        .as_ref()
-                        .is_some_and(|k| k.difficulty != *difficulty)
-                {
-                    library.scanned = false;
-                    options.message =
-                        "Difficulty changed; scan the data again to refresh the campaign.".into();
-                }
+                rescan(&options, &mut library);
             }
             StartAction::Map(map) => {
                 options.map = map.clone();
                 options.message = format!("Map: {map}");
+                // The campaign brings its own maps.
+                if options.mode == StartMode::Campaign {
+                    options.mode = StartMode::Skirmish;
+                }
+                open.0 = false;
+            }
+            StartAction::MapList => {
+                rescan(&options, &mut library);
+                open.0 = !open.0;
+                focus.0 = Some(FieldKind::Map);
             }
             StartAction::Scan => match ensure_scanned(&options, &mut library) {
                 Ok(()) => {
@@ -963,7 +1165,7 @@ fn refresh_library_text(library: Res<Library>, mut texts: Query<&mut Text, With<
     let shown = if library.scanned {
         library.summary.clone()
     } else {
-        "Scan the game data to list maps and the campaign.".into()
+        "No game data yet: set the folders above.".into()
     };
     for mut text in &mut texts {
         if text.0 != shown {
@@ -972,33 +1174,153 @@ fn refresh_library_text(library: Res<Library>, mut texts: Query<&mut Text, With<
     }
 }
 
-fn refresh_map_buttons(
+/// Look at the folders given at once: most often they are right.
+fn first_scan(mut options: ResMut<Options>, mut library: ResMut<Library>) {
+    if let Err(e) = ensure_scanned(&options, &mut library) {
+        options.message = e;
+    }
+}
+
+/// Bring the library up to date with the folders and the difficulty; what
+/// is wrong with them is said on Scan and Start. The maps of our own are
+/// listed even without the original's data.
+fn rescan(options: &Options, library: &mut ResMut<Library>) {
+    let key = ScanKey {
+        install: options.install.trim().to_string(),
+        data: options.data.trim().to_string(),
+        difficulty: options.difficulty,
+    };
+    if library.key.as_ref() == Some(&key) {
+        return;
+    }
+    **library = scan(options).unwrap_or_else(|_| Library {
+        key: Some(key),
+        local_maps: local_maps(&expand_path(&options.data)),
+        ..default()
+    });
+}
+
+/// A click anywhere else closes the list.
+fn close_map_list(
+    mouse: Res<ButtonInput<MouseButton>>,
+    list: Query<&Interaction, With<MapList>>,
+    fields: Query<(&Interaction, &StartField)>,
+    buttons: Query<(&Interaction, &StartAction)>,
+    mut open: ResMut<MapListOpen>,
+) {
+    if !open.0 || !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let on = |i: &Interaction| *i != Interaction::None;
+    let inside = list.iter().any(on)
+        || fields.iter().any(|(i, f)| on(i) && f.0 == FieldKind::Map)
+        || buttons
+            .iter()
+            .any(|(i, a)| on(i) && matches!(a, StartAction::Map(_) | StartAction::MapList));
+    if !inside {
+        open.0 = false;
+    }
+}
+
+fn fill_map_list(
     mut commands: Commands,
     library: Res<Library>,
-    buttons: Query<Entity, With<MapButtons>>,
+    lists: Query<Entity, With<MapList>>,
 ) {
     if !library.is_changed() {
         return;
     }
-    for entity in &buttons {
+    for entity in &lists {
         commands.entity(entity).despawn_children();
-        commands.entity(entity).with_children(|row| {
-            if !library.scanned {
-                row.spawn((
-                    Text::new("scan the folder to list them"),
-                    TextFont {
-                        font_size: 13.0.into(),
-                        ..default()
-                    },
-                    TextColor(MUTED),
-                ));
-                return;
+        commands.entity(entity).with_children(|list| {
+            for row in library.map_rows() {
+                let node = Node {
+                    height: px(MAP_ROW),
+                    flex_shrink: 0.0,
+                    padding: UiRect::axes(px(8), px(2)),
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(px(1)),
+                    ..default()
+                };
+                let (label, colour, size) = match &row {
+                    MapRow::Heading(label) => (label.to_string(), GOLD, 13.0),
+                    MapRow::Map { label, .. } => (label.clone(), TEXT, 15.0),
+                };
+                let mut line = match row {
+                    MapRow::Heading(_) => list.spawn(node),
+                    MapRow::Map { name, .. } => list.spawn((
+                        Button,
+                        StartAction::Map(name),
+                        node,
+                        BackgroundColor(BUTTON),
+                        BorderColor::all(BORDER),
+                    )),
+                };
+                line.with_children(|line| {
+                    line.spawn((
+                        Text::new(label),
+                        TextFont {
+                            font_size: size.into(),
+                            ..default()
+                        },
+                        TextColor(colour),
+                    ));
+                });
             }
-            for map in &library.local_maps {
-                spawn_action(row, map, StartAction::Map(map.clone()));
-            }
-            spawn_action(row, "Random", StartAction::Map("random".into()));
         });
+    }
+}
+
+/// Show or hide the list, with the chosen map in sight.
+fn show_map_list(
+    open: Res<MapListOpen>,
+    options: Res<Options>,
+    library: Res<Library>,
+    mut shown: Local<Option<String>>,
+    mut lists: Query<(&mut Node, &mut ScrollPosition), With<MapList>>,
+) {
+    let wanted = open.0.then(|| options.map.clone());
+    if *shown == wanted && !library.is_changed() {
+        return;
+    }
+    let at = library.map_rows().iter().position(
+        |r| matches!(r, MapRow::Map { name, .. } if name.eq_ignore_ascii_case(&options.map)),
+    );
+    for (mut node, mut scroll) in &mut lists {
+        node.display = if open.0 { Display::Flex } else { Display::None };
+        if let Some(at) = at {
+            scroll.y = scrolled_to(at, library.map_rows().len());
+        }
+    }
+    *shown = wanted;
+}
+
+/// How far down a list of `rows` is scrolled to have row `at` in its middle.
+fn scrolled_to(at: usize, rows: usize) -> f32 {
+    let most = (rows as f32 * MAP_ROW - MAP_LIST).max(0.0);
+    (at as f32 * MAP_ROW - (MAP_LIST - MAP_ROW) / 2.0).clamp(0.0, most)
+}
+
+fn scroll_map_list(
+    mut wheel: MessageReader<MouseWheel>,
+    open: Res<MapListOpen>,
+    library: Res<Library>,
+    mut lists: Query<&mut ScrollPosition, With<MapList>>,
+) {
+    let turned: f32 = wheel
+        .read()
+        .map(|w| match w.unit {
+            MouseScrollUnit::Line => w.y * 2.0 * MAP_ROW,
+            MouseScrollUnit::Pixel => w.y,
+        })
+        .sum();
+    if !open.0 || turned == 0.0 {
+        return;
+    }
+    // Two pixels of border.
+    let most = (library.map_rows().len() as f32 * MAP_ROW - MAP_LIST + 2.0).max(0.0);
+    for mut scroll in &mut lists {
+        scroll.y = (scroll.y - turned).clamp(0.0, most);
     }
 }
 
@@ -1110,10 +1432,50 @@ mod tests {
             scanned: true,
             key: None,
             local_maps: vec!["demo".into(), "range".into()],
-            forts: BTreeSet::from(["capturethepriest".into()]),
+            forts: BTreeMap::from([
+                ("capturethepriest".into(), "Capture The Priest".into()),
+                ("untitled".into(), String::new()),
+            ]),
             campaign_missions: 32,
             summary: String::new(),
         }
+    }
+
+    #[test]
+    fn the_map_list_offers_every_map_there_is_by_a_name_that_starts() {
+        let library = library();
+        let mut offered = Vec::new();
+        for row in library.map_rows() {
+            if let MapRow::Map { name, label } = row {
+                let chosen = Options {
+                    map: name.clone(),
+                    ..options()
+                };
+                assert_eq!(validate_after_scan(&chosen, &library), Ok(()), "{name}");
+                offered.push(label);
+            }
+        }
+        assert_eq!(offered.len(), 5);
+        assert!(offered.contains(&"Capture The Priest  (capturethepriest)".to_string()));
+        assert!(offered.contains(&"untitled".to_string()));
+    }
+
+    #[test]
+    fn the_arrows_walk_the_map_list_round_and_round() {
+        let library = library();
+        assert_eq!(library.map_after("DEMO", 1).as_deref(), Some("range"));
+        assert_eq!(library.map_after("demo", -1).as_deref(), Some("untitled"));
+        assert_eq!(library.map_after("untitled", 1).as_deref(), Some("demo"));
+        assert_eq!(library.map_after("random:42", 1).as_deref(), Some("demo"));
+    }
+
+    #[test]
+    fn the_chosen_map_is_scrolled_into_sight() {
+        assert_eq!(scrolled_to(1, 5), 0.0, "a short list stays put");
+        let y = scrolled_to(20, 40);
+        let row = 20.0 * MAP_ROW;
+        assert!(y <= row && row + MAP_ROW <= y + MAP_LIST);
+        assert_eq!(scrolled_to(39, 40), 40.0 * MAP_ROW - MAP_LIST);
     }
 
     #[test]

@@ -43,7 +43,10 @@ cargo run --release -p islefall
 opens the start screen. Choose the NetStorm folder (the directory holding
 `d/` and `netstorm.tarc`) and the data folder, then a campaign, a local map
 or an online server; set the difficulty, map, player name and server
-address there. The screen checks the folders before it starts the game.
+address there. Map drops down a list of what there is: the maps in the data
+folder, a random one, and the original's scenarios by their titles; a name
+can be typed too (`random:7`), and the arrow keys walk the list. The screen
+checks the folders before it starts the game.
 `NETSTORM_DIR`, `ISLEFALL_DATA`, `ISLEFALL_MAP`, `ISLEFALL_NAME` and
 `ISLEFALL_JOIN` prefill it.
 
